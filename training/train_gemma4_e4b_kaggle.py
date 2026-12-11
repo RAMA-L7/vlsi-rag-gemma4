@@ -19,6 +19,7 @@ from pathlib import Path
 # ---------------------------------------------------------------------------
 RUN_MODE = "smoke"            # "smoke" | "full"
 EXPORT_GGUF = False           # export Q4_K_M GGUF after training
+EXPORT_LORA_GGUF = False      # convert LoRA adapter to GGUF via convert_lora_to_gguf.py
 HF_REPO_ID = ""               # HF repo id for adapter push; empty = skip push
 
 
@@ -95,6 +96,7 @@ def train(
     max_steps: int = 15,
     num_train_epochs: int | None = None,
     export_gguf: bool = False,
+    export_lora_gguf: bool = False,
     hf_token: str | None = None,
     hf_repo_id: str | None = None,
 ) -> dict:
@@ -113,20 +115,29 @@ def train(
         model_name="unsloth/gemma-4-E4B-it",
         max_seq_length=2048,
         load_in_4bit=True,
-        finetune_vision_layers=False,
     )
 
-    # LoRA config: r=16, lora_alpha=16
-    from peft import LoraConfig, get_peft_model  # noqa: E402
-    model = get_peft_model(
+    # LoRA via FastModel.get_peft_model (unsloth-native, not vanilla peft).
+    model = FastModel.get_peft_model(
         model,
-        LoraConfig(r=16, lora_alpha=16, target_modules="all-linear", lora_dropout=0.05, bias="none"),
+        finetune_vision_layers=False,
+        finetune_language_layers=True,
+        finetune_attention_modules=True,
+        finetune_mlp_modules=True,
+        r=16,
+        lora_alpha=16,
+        lora_dropout=0,
+        bias="none",
+        random_state=3407,
     )
 
-    # Pre-train assertions: single BOS token, non-zero labels
-    bos = tokenizer.bos_token
+    # Unwrap Gemma4Processor for the single-BOS assertion.
+    text_tok = getattr(tokenizer, "tokenizer", tokenizer)
+
+    # Pre-train assertions: single BOS token.
+    bos = text_tok.bos_token
     assert bos is not None, "BOS token missing"
-    ids = tokenizer(bos, add_special_tokens=False)["input_ids"]
+    ids = text_tok(bos, add_special_tokens=False)["input_ids"]
     assert len(ids) == 1, f"Expected single BOS token, got {ids}"
 
     tokenizer = get_chat_template(tokenizer, chat_template="gemma-4")
@@ -148,43 +159,43 @@ def train(
         train_dataset=train_ds,
         eval_dataset=val_ds,
         dataset_text_field="text",
-        max_seq_length=2048,
+        max_length=2048,
         args=SFTConfig(
             max_steps=max_steps,
             num_train_epochs=num_train_epochs if num_train_epochs else 1,
             learning_rate=1e-4,
-            fp16=not True,   # fp16 = not bf16; bf16=True on T4 -> fp16=False
-            max_grad_norm=0.3,
+            fp16=False,
+            bf16=False,
+            save_strategy="no",
             optim="adamw_8bit",
             per_device_train_batch_size=2,
             gradient_accumulation_steps=2,
             warmup_steps=5,
             logging_steps=5,
-            save_steps=max_steps,
             output_dir=output_dir,
             report_to="none",
         ),
     )
     trainer = train_on_responses_only(
         trainer,
-        instruction_part="<|start_header_id|>user<|end_header_id|>\n\n",
-        response_part="<|start_header_id|>assistant<|end_header_id|>\n\n",
+        instruction_part="<|turn>user\n",
+        response_part="<|turn>model\n",
     )
 
-    # Gemma 4 turn markers
+    # Non-zero label assertion before training starts.
+    labels = trainer.train_dataset[0]["labels"]
+    nonzero_labels = sum(1 for x in labels if x != -100)
+    assert nonzero_labels > 0, "Zero non -100 labels detected"
+
+    # Gemma 4 turn markers (uses <|turn> markers only).
     tokenizer.chat_template = (
         "{{ bos_token }}{% for message in messages %}"
-        "{% if message['role'] == 'user' %}<|turn>user\n{{ message['content'] }}<|eot_id|>"
-        "{% elif message['role'] == 'assistant' %}<|turn>model\n{{ message['content'] }}<|eot_id|>"
+        "{% if message['role'] == 'user' %}<|turn>user\n{{ message['content'] }}"
+        "{% elif message['role'] == 'assistant' %}<|turn>model\n{{ message['content'] }}"
         "{% endif %}{% endfor %}"
     )
 
     trainer.train()
-
-    # Non-zero label assertion post-train
-    batch = train_ds[0]
-    toks = tokenizer(batch["text"], return_tensors="pt")["input_ids"]
-    assert toks.sum().item() != 0, "Zero labels detected"
 
     Path(output_dir).mkdir(parents=True, exist_ok=True)
     model.save_pretrained(output_dir)
@@ -193,8 +204,21 @@ def train(
     result = {"adapter_dir": output_dir, "max_steps": max_steps}
 
     if export_gguf:
-        model.save_pretrained_gguf(output_dir, quantization_method="q4_k_m")
+        model.save_pretrained_gguf(output_dir, tokenizer, quantization_method="q4_k_m")
         result["gguf"] = os.path.join(output_dir, "model.q4_k_m.gguf")
+
+    if export_lora_gguf:
+        subprocess.check_call(
+            [
+                sys.executable,
+                "training/convert_lora_to_gguf.py",
+                "--adapter-dir",
+                output_dir,
+                "--quantization",
+                "q4_k_m",
+            ]
+        )
+        result["lora_gguf"] = os.path.join(output_dir, "lora_model.q4_k_m.gguf")
 
     # HF push only when repo id + token are present; otherwise skip cleanly.
     if hf_repo_id and hf_token:
@@ -224,6 +248,8 @@ def main() -> None:
                         help="Run 2-3 epochs instead of smoke test")
     parser.add_argument("--export-gguf", action="store_true", default=EXPORT_GGUF,
                         help="Export Q4_K_M GGUF")
+    parser.add_argument("--export-lora-gguf", action="store_true", default=EXPORT_LORA_GGUF,
+                        help="Convert LoRA adapter to GGUF via convert_lora_to_gguf.py")
     parser.add_argument("--hf-repo-id", default=HF_REPO_ID or None)
     args = parser.parse_args()
 
@@ -247,6 +273,7 @@ def main() -> None:
         max_steps=max_steps,
         num_train_epochs=num_train_epochs,
         export_gguf=args.export_gguf,
+        export_lora_gguf=args.export_lora_gguf,
         hf_token=hf_token,
         hf_repo_id=hf_repo_id,
     )

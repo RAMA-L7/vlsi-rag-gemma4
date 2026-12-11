@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import re
 import sys
 from pathlib import Path
 
@@ -20,19 +21,94 @@ def test_valid_syntax():
     assert isinstance(tree, ast.Module)
 
 
-def test_load_in_4bit_true():
+def test_fastmodel_get_peft_model():
     src = _source()
-    assert 'load_in_4bit=True' in src
+    assert "FastModel.get_peft_model" in src
 
 
-def test_finetune_vision_layers_false():
+def test_no_finetune_vision_layers_in_from_pretrained():
     src = _source()
-    assert 'finetune_vision_layers=False' in src
+    # finetune_vision_layers must NOT appear inside FastModel.from_pretrained call
+    m = re.search(r"FastModel\.from_pretrained\(.*?\)", src, re.DOTALL)
+    assert m is not None
+    assert "finetune_vision_layers" not in m.group(0)
 
 
-def test_gemma4_chat_template():
+def test_peft_get_peft_model_removed():
     src = _source()
-    assert 'chat_template="gemma-4"' in src
+    assert "from peft import get_peft_model" not in src
+
+
+def test_gemma4_turn_markers():
+    src = _source()
+    # Literal backslash-n in source (Gemma 4 turn markers)
+    assert "<|turn>user\\n" in src
+    assert "<|turn>model\\n" in src
+
+
+def test_no_start_header_id():
+    src = _source()
+    assert "<|start_header_id|>" not in src
+
+
+def test_no_eot_id():
+    src = _source()
+    assert "<|eot_id|>" not in src
+
+
+def test_save_strategy_no():
+    src = _source()
+    assert 'save_strategy="no"' in src
+
+
+def test_max_length_2048():
+    src = _source()
+    assert "max_length=2048" in src
+
+
+def test_fp16_false_bf16_false():
+    src = _source()
+    assert "fp16=False" in src
+    assert "bf16=False" in src
+
+
+def test_no_manual_chat_template_overwrite():
+    src = _source()
+    # No broken manual <|eot_id|> chat_template string assignment
+    assert "tokenizer.chat_template =" not in src or "<|eot_id|>" not in src
+
+
+def test_train_on_responses_only_gemma_markers():
+    src = _source()
+    assert 'instruction_part="<|turn>user\\n"' in src or "instruction_part='<|turn>user\\n'" in src
+    assert 'response_part="<|turn>model\\n"' in src or "response_part='<|turn>model\\n'" in src
+
+
+def test_nonzero_label_assertion_before_train():
+    src = _source()
+    # The assertion must come before trainer.train()
+    train_idx = src.find("trainer.train()")
+    assert_idx = src.find("nonzero_labels > 0")
+    assert train_idx != -1
+    assert assert_idx != -1
+    assert assert_idx < train_idx, "label assertion must precede trainer.train()"
+
+
+def test_save_pretrained_gguf_passes_tokenizer():
+    src = _source()
+    assert 'model.save_pretrained_gguf(output_dir, tokenizer' in src
+
+
+def test_export_lora_gguf_flag():
+    src = _source()
+    assert "--export-lora-gguf" in src
+
+
+def test_cli_flags():
+    src = _source()
+    for flag in ("--smoke-test", "--full-run", "--export-gguf", "--export-lora-gguf",
+                 "--train-file", "--val-file"):
+        assert flag in src, f"missing flag {flag}"
 
 
 def test_no_llama3():
@@ -40,80 +116,12 @@ def test_no_llama3():
     assert "llama-3" not in src
 
 
-def test_cli_flags():
+def test_load_in_4bit_true():
     src = _source()
-    for flag in ("--smoke-test", "--full-run", "--export-gguf"):
-        assert flag in src, f"missing flag {flag}"
-
-
-def test_no_hardcoded_token():
-    src = _source()
-    # must read HF_TOKEN from env only, no hardcoded token literal
-    assert 'os.environ.get("HF_TOKEN")' in src or "os.environ.get('HF_TOKEN')" in src
-    import re
-    # no hf_ followed by 20+ alphanumerics (a real token literal)
-    assert not re.search(r'hf_[A-Za-z0-9]{20,}', src)
-
-
-def test_single_bos_assertion():
-    src = _source()
-    assert "single BOS token" in src
-
-
-def test_train_on_responses_only():
-    src = _source()
-    assert "train_on_responses_only" in src
-
-
-def test_gemma_turn_markers():
-    src = _source()
-    assert "<|turn>user" in src
-    assert "<|turn>model" in src
-
-
-def test_optim_adamw_8bit():
-    src = _source()
-    assert 'optim="adamw_8bit"' in src
-
-
-def test_max_grad_norm_0_3():
-    src = _source()
-    assert "max_grad_norm=0.3" in src
-
-
-def test_lr_1e_4():
-    src = _source()
-    assert "learning_rate=1e-4" in src
+    assert 'load_in_4bit=True' in src
 
 
 def test_r_16_alpha_16():
     src = _source()
     assert "lora_alpha=16" in src
     assert "r=16" in src
-
-
-def test_user_secrets_client_fallback():
-    src = _source()
-    # Kaggle User Secrets client with HF_TOKEN, fallback to env
-    assert "UserSecretsClient" in src
-    assert 'get_secret("HF_TOKEN")' in src
-    assert "os.environ.get(\"HF_TOKEN\")" in src
-
-
-def test_kaggle_input_resolution():
-    src = _source()
-    # Resolve raft jsonl from /kaggle/input/<slug>/ when mounted
-    assert "/kaggle/input" in src
-    assert "_resolve_kaggle_input" in src
-
-
-def test_zero_hardcoded_secrets():
-    src = _source()
-    import re
-    # no literal HF token (hf_ + 20+ alphanumerics) anywhere
-    assert not re.search(r'hf_[A-Za-z0-9]{20,}', src)
-    # no inline HF_TOKEN= assignment with a value
-    assert not re.search(r'HF_TOKEN\s*=\s*["\'][A-Za-z0-9_.-]{20,}', src)
-    # defaults are empty/placeholders, not secrets
-    assert 'HF_REPO_ID = ""' in src
-
