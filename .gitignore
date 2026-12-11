@@ -5,9 +5,12 @@ __pycache__/
 *.pyo
 storage/
 outputs/
+models/
 *.gguf
 *.safetensors
 *.bin
+eval/*.log
+eval/*.pid
 data/raw_docs/*
 .kaggle/
 !.gitkeep

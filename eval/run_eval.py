@@ -18,11 +18,87 @@ from src.config import load_contract, load_settings  # noqa: E402
 from src.llm_client import LLMClient, AppSettings  # noqa: E402
 
 
-def _extract_citations(answer: str, n: int) -> list[int]:
+def _extract_all_citations(answer: str) -> set[int]:
+    r"""Parse ALL emitted [C\d+] tags (incl. hallucinated out-of-range like [C9])."""
     import re
 
-    found = {int(m.group(1)) for m in re.finditer(r"\[C(\d+)\]", answer)}
-    return sorted(k for k in found if 1 <= k <= n)
+    return {int(m.group(1)) for m in re.finditer(r"\[C(\d+)\]", answer)}
+
+
+def _extract_citations(answer: str, n: int) -> list[int]:
+    """Return citation indices bounded to the prompt's chunk count (1..n)."""
+    all_cites = _extract_all_citations(answer)
+    return sorted(k for k in all_cites if 1 <= k <= n)
+
+
+def _compute_metrics(rows: list[dict], answers: dict[str, str]) -> dict:
+    r"""Non-tautological citation metrics computed from saved predictions.
+
+    Parses ALL emitted [C\d+] tags (before range filtering) so hallucinated
+    [C9] tags and distractor citations are caught rather than silently dropped.
+    """
+    contract = load_contract()
+
+    refusal_hits = 0
+    false_refusals = 0
+    non_refused_answerable = 0
+    uncited_answerable = 0
+
+    total_emitted = 0
+    total_valid_emitted = 0
+    total_gold_emitted = 0
+    total_gold_positions = 0
+
+    for row in rows:
+        rid = row["id"]
+        answer = answers.get(rid, "")
+        chunks = row.get("chunks", [])
+        n = len(chunks)
+        answerable = row.get("answerable", False)
+        gold_chunk_ids = set(row.get("gold_chunk_ids", []))
+
+        # gold positions: 1-based prompt indices of chunks whose chunk_id is gold
+        gold_positions = {
+            i for i, c in enumerate(chunks, start=1) if c.get("chunk_id") in gold_chunk_ids
+        }
+
+        emitted = _extract_all_citations(answer)
+        refused = answer.strip() == contract.abstention_string
+
+        if not answerable:
+            if refused:
+                refusal_hits += 1
+        else:
+            if refused:
+                false_refusals += 1
+            else:
+                non_refused_answerable += 1
+                if not emitted:
+                    uncited_answerable += 1
+
+        prompt_chunk_ids = set(range(1, n + 1))
+        valid_emitted = emitted & prompt_chunk_ids
+        gold_emitted = emitted & gold_positions
+
+        total_emitted += len(emitted)
+        total_valid_emitted += len(valid_emitted)
+        total_gold_emitted += len(gold_emitted)
+        total_gold_positions += len(gold_positions)
+
+    unanswerable_total = sum(1 for r in rows if not r.get("answerable", False))
+    answerable_total = sum(1 for r in rows if r.get("answerable", False))
+
+    return {
+        "rows": len(rows),
+        "answerable": answerable_total,
+        "unanswerable": unanswerable_total,
+        "refusal_accuracy": round(refusal_hits / unanswerable_total, 4) if unanswerable_total else None,
+        "false_refusal_rate": round(false_refusals / answerable_total, 4) if answerable_total else None,
+        "valid_citation_precision": round(total_valid_emitted / total_emitted, 4) if total_emitted else 0.0,
+        "gold_citation_precision": round(total_gold_emitted / total_emitted, 4) if total_emitted else 0.0,
+        "gold_citation_recall": round(total_gold_emitted / total_gold_positions, 4) if total_gold_positions else 0.0,
+        "uncited_answer_rate": round(uncited_answerable / non_refused_answerable, 4) if non_refused_answerable else 0.0,
+    }
 
 
 def run_eval(
@@ -44,12 +120,9 @@ def run_eval(
             if line:
                 rows.append(json.loads(line))
 
+    answers: dict[str, str] = {}
     results: list[dict] = []
     latencies: list[float] = []
-    refusal_hits = 0
-    false_refusals = 0
-    citation_ok = 0
-    citation_total = 0
 
     for row in rows:
         chunks = row.get("chunks", [])
@@ -75,18 +148,10 @@ def run_eval(
         answer = llm_chat(messages)
         elapsed = time.perf_counter() - start
         latencies.append(elapsed)
+        answers[row["id"]] = answer
 
         cited = _extract_citations(answer, n)
-        citation_total += len(cited)
-        citation_ok += len(cited)  # all extracted are valid by construction (bounded to n)
-
         refused = answer.strip() == contract.abstention_string
-        if not row["answerable"]:
-            if refused:
-                refusal_hits += 1
-        else:
-            if refused:
-                false_refusals += 1
 
         results.append(
             {
@@ -99,18 +164,8 @@ def run_eval(
             }
         )
 
-    unanswerable_total = sum(1 for r in rows if not r["answerable"])
-    answerable_total = sum(1 for r in rows if r["answerable"])
-
-    summary = {
-        "rows": len(rows),
-        "answerable": answerable_total,
-        "unanswerable": unanswerable_total,
-        "refusal_accuracy": round(refusal_hits / unanswerable_total, 4) if unanswerable_total else None,
-        "false_refusal_rate": round(false_refusals / answerable_total, 4) if answerable_total else None,
-        "citation_precision": round(citation_ok / citation_total, 4) if citation_total else None,
-        "median_latency_s": round(statistics.median(latencies), 4) if latencies else None,
-    }
+    summary = _compute_metrics(rows, answers)
+    summary["median_latency_s"] = round(statistics.median(latencies), 4) if latencies else None
 
     out = {"summary": summary, "results": results}
     Path(output_path).parent.mkdir(parents=True, exist_ok=True)
@@ -122,6 +177,41 @@ def run_eval(
     return out
 
 
+def rescore(input_path: str, results_path: str, output_path: str | None = None) -> dict:
+    """Recompute metrics offline from saved predictions without querying the LLM.
+
+    Reads chunks/gold_chunk_ids from --input and answers from --rescore results
+    file, matched by row id.
+    """
+    rows: list[dict] = []
+    with open(input_path, "r", encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if line:
+                rows.append(json.loads(line))
+
+    with open(results_path, "r", encoding="utf-8") as f:
+        saved = json.load(f)
+    saved_results = saved.get("results", [])
+    answers = {r["id"]: r["answer"] for r in saved_results}
+
+    summary = _compute_metrics(rows, answers)
+    summary["median_latency_s"] = (
+        round(statistics.median([r.get("latency_s", 0) for r in saved_results]), 4)
+        if saved_results
+        else None
+    )
+
+    out = {"summary": summary, "results": saved_results}
+    if output_path:
+        Path(output_path).parent.mkdir(parents=True, exist_ok=True)
+        with open(output_path, "w", encoding="utf-8") as f:
+            json.dump(out, f, indent=2)
+    md = _markdown(out, None)
+    print(md)
+    return out
+
+
 def _markdown(out: dict, compare_path: str | None) -> str:
     s = out["summary"]
     lines = [
@@ -129,7 +219,10 @@ def _markdown(out: dict, compare_path: str | None) -> str:
         f"- Rows: {s['rows']} (answerable={s['answerable']}, unanswerable={s['unanswerable']})",
         f"- Refusal Accuracy: {s['refusal_accuracy']}",
         f"- False Refusal Rate: {s['false_refusal_rate']}",
-        f"- Citation Precision: {s['citation_precision']}",
+        f"- Valid Citation Precision: {s['valid_citation_precision']}",
+        f"- Gold Citation Precision: {s['gold_citation_precision']}",
+        f"- Gold Citation Recall: {s['gold_citation_recall']}",
+        f"- Uncited Answer Rate: {s['uncited_answer_rate']}",
         f"- Median Latency (s): {s['median_latency_s']}",
     ]
     if compare_path:
@@ -139,7 +232,15 @@ def _markdown(out: dict, compare_path: str | None) -> str:
             bs = base.get("summary", {})
             lines.append("")
             lines.append("## Comparison vs Baseline")
-            for key in ("refusal_accuracy", "false_refusal_rate", "citation_precision", "median_latency_s"):
+            for key in (
+                "refusal_accuracy",
+                "false_refusal_rate",
+                "valid_citation_precision",
+                "gold_citation_precision",
+                "gold_citation_recall",
+                "uncited_answer_rate",
+                "median_latency_s",
+            ):
                 a = s.get(key)
                 b = bs.get(key)
                 lines.append(f"- {key}: {b} -> {a}")
@@ -153,8 +254,16 @@ def main() -> None:
     parser.add_argument("--input", default="eval/golden_eval.jsonl")
     parser.add_argument("--output", default="eval/baseline_results.json")
     parser.add_argument("--compare", default=None)
+    parser.add_argument(
+        "--rescore",
+        default=None,
+        help="Recompute metrics offline from a saved results JSON (no LLM calls)",
+    )
     args = parser.parse_args()
-    run_eval(input_path=args.input, output_path=args.output, compare_path=args.compare)
+    if args.rescore:
+        rescore(input_path=args.input, results_path=args.rescore, output_path=args.output)
+    else:
+        run_eval(input_path=args.input, output_path=args.output, compare_path=args.compare)
 
 
 if __name__ == "__main__":

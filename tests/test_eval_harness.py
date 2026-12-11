@@ -65,7 +65,7 @@ def test_refusal_and_false_refusal_scored():
         summary = run_eval(input_path=inp, output_path=outp, llm_chat=llm_chat)["summary"]
         assert summary["refusal_accuracy"] == 1.0
         assert summary["false_refusal_rate"] == 0.0
-        assert summary["citation_precision"] == 1.0
+        assert summary["valid_citation_precision"] == 1.0
         assert summary["rows"] == 2
     finally:
         for p in (inp, outp):
@@ -98,9 +98,143 @@ def test_output_has_summary_keys():
         out = run_eval(input_path=inp, output_path=outp, llm_chat=llm_chat)
         for key in ("summary", "results"):
             assert key in out
-        for key in ("refusal_accuracy", "false_refusal_rate", "citation_precision", "median_latency_s"):
+        for key in ("refusal_accuracy", "false_refusal_rate", "valid_citation_precision", "median_latency_s"):
             assert key in out["summary"]
     finally:
         for p in (inp, outp):
             if os.path.exists(p):
                 os.remove(p)
+
+
+def _row(qid, answerable, chunks, gold_ids, query="q?"):
+    return {
+        "id": qid,
+        "query": query,
+        "chunks": chunks,
+        "answerable": answerable,
+        "gold_chunk_ids": gold_ids,
+        "reference_answer": "ans",
+    }
+
+
+def test_hallucinated_c9_lowers_valid_citation_precision():
+    # Row emits [C1] (valid) and [C9] (hallucinated, out of range) -> precision 0.5
+    rows = [_row("A1", True,
+                 [{"chunk_id": "c1", "text": "t1", "source": "s.md", "page": 1}],
+                 ["c1"])]
+    import json, tempfile, os
+    inp = tempfile.mktemp(suffix=".jsonl")
+    outp = tempfile.mktemp(suffix=".json")
+    try:
+        with open(inp, "w", encoding="utf-8") as f:
+            for r in rows:
+                f.write(json.dumps(r) + "\n")
+        def llm_chat(messages, **kwargs):
+            return "The answer is [C1] and [C9]."
+        summary = run_eval(input_path=inp, output_path=outp, llm_chat=llm_chat)["summary"]
+        assert summary["valid_citation_precision"] == 0.5
+    finally:
+        for p in (inp, outp):
+            if os.path.exists(p):
+                os.remove(p)
+
+
+def test_citing_distractor_lowers_gold_citation_precision():
+    # 2 chunks: c1=gold at C1, c2=distractor at C2. Answer cites [C2] only -> gold prec 0.0
+    rows = [_row("A1", True,
+                 [{"chunk_id": "c1", "text": "gold text", "source": "s.md", "page": 1},
+                  {"chunk_id": "c2", "text": "distractor text", "source": "s.md", "page": 2}],
+                 ["c1"])]
+    import json, tempfile, os
+    inp = tempfile.mktemp(suffix=".jsonl")
+    outp = tempfile.mktemp(suffix=".json")
+    try:
+        with open(inp, "w", encoding="utf-8") as f:
+            for r in rows:
+                f.write(json.dumps(r) + "\n")
+        def llm_chat(messages, **kwargs):
+            return "The answer is [C2]."
+        summary = run_eval(input_path=inp, output_path=outp, llm_chat=llm_chat)["summary"]
+        assert summary["gold_citation_precision"] == 0.0
+        assert summary["valid_citation_precision"] == 1.0
+    finally:
+        for p in (inp, outp):
+            if os.path.exists(p):
+                os.remove(p)
+
+
+def test_uncited_answers_increase_uncited_answer_rate():
+    # 2 answerable rows: one cites [C1], one cites nothing -> uncited rate 0.5
+    rows = [
+        _row("A1", True, [{"chunk_id": "c1", "text": "gold text", "source": "s.md", "page": 1}], ["c1"], query="answerable q1?"),
+        _row("A2", True, [{"chunk_id": "c1", "text": "gold text", "source": "s.md", "page": 1}], ["c1"], query="answerable q2?"),
+    ]
+    import json, tempfile, os
+    inp = tempfile.mktemp(suffix=".jsonl")
+    outp = tempfile.mktemp(suffix=".json")
+    try:
+        with open(inp, "w", encoding="utf-8") as f:
+            for r in rows:
+                f.write(json.dumps(r) + "\n")
+        answers = {"A1": "The answer is [C1].", "A2": "No citations."}
+
+        def llm_chat(messages, **kwargs):
+            user_msg = messages[1]["content"]
+            return answers["A1"] if "q1?" in user_msg else answers["A2"]
+
+        summary = run_eval(input_path=inp, output_path=outp, llm_chat=llm_chat)["summary"]
+        assert summary["uncited_answer_rate"] == 0.5
+    finally:
+        for p in (inp, outp):
+            if os.path.exists(p):
+                os.remove(p)
+
+
+def test_rescore_works_offline():
+    import json, tempfile, os
+    rows = [_row("A1", True,
+                 [{"chunk_id": "c1", "text": "gold text", "source": "s.md", "page": 1}],
+                 ["c1"])]
+    inp = tempfile.mktemp(suffix=".jsonl")
+    saved = tempfile.mktemp(suffix=".json")
+    outp = tempfile.mktemp(suffix=".json")
+    try:
+        with open(inp, "w", encoding="utf-8") as f:
+            for r in rows:
+                f.write(json.dumps(r) + "\n")
+        with open(saved, "w", encoding="utf-8") as f:
+            json.dump({"results": [{"id": "A1", "answer": "The answer is [C1] and [C9].",
+                                    "latency_s": 0.5, "refused": False, "answerable": True}]}, f)
+
+        from eval.run_eval import rescore  # noqa: E402
+        summary = rescore(input_path=inp, results_path=saved, output_path=outp)["summary"]
+        # [C1] valid+gold, [C9] hallucinated -> valid prec 0.5, gold prec 0.5, recall 1.0
+        assert summary["valid_citation_precision"] == 0.5
+        assert summary["gold_citation_precision"] == 0.5
+        assert summary["gold_citation_recall"] == 1.0
+        assert os.path.exists(outp)
+    finally:
+        for p in (inp, saved, outp):
+            if os.path.exists(p):
+                os.remove(p)
+
+
+def test_golden_eval_oracle_not_all_c1():
+    """All oracle chunks must not sit at [C1]; positions must be rotated."""
+    import json
+    positions = set()
+    with open("eval/golden_eval.jsonl", "r", encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if not line:
+                continue
+            row = json.loads(line)
+            if not row.get("answerable", False):
+                continue
+            gold_ids = set(row.get("gold_chunk_ids", []))
+            for i, c in enumerate(row.get("chunks", []), start=1):
+                if c.get("chunk_id") in gold_ids:
+                    positions.add(i)
+    assert positions, "no oracle positions found"
+    assert positions != {1}, f"all oracles at [C1]: {positions}"
+
