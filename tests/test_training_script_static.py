@@ -90,3 +90,30 @@ def test_r_16_alpha_16():
     src = _source()
     assert "lora_alpha=16" in src
     assert "r=16" in src
+
+
+def test_user_secrets_client_fallback():
+    src = _source()
+    # Kaggle User Secrets client with HF_TOKEN, fallback to env
+    assert "UserSecretsClient" in src
+    assert 'get_secret("HF_TOKEN")' in src
+    assert "os.environ.get(\"HF_TOKEN\")" in src
+
+
+def test_kaggle_input_resolution():
+    src = _source()
+    # Resolve raft jsonl from /kaggle/input/<slug>/ when mounted
+    assert "/kaggle/input" in src
+    assert "_resolve_kaggle_input" in src
+
+
+def test_zero_hardcoded_secrets():
+    src = _source()
+    import re
+    # no literal HF token (hf_ + 20+ alphanumerics) anywhere
+    assert not re.search(r'hf_[A-Za-z0-9]{20,}', src)
+    # no inline HF_TOKEN= assignment with a value
+    assert not re.search(r'HF_TOKEN\s*=\s*["\'][A-Za-z0-9_.-]{20,}', src)
+    # defaults are empty/placeholders, not secrets
+    assert 'HF_REPO_ID = ""' in src
+

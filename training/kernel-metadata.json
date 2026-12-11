@@ -6,7 +6,7 @@
   "kernel_type": "script",
   "enable_gpu": true,
   "enable_internet": true,
-  "dataset_sources": [],
+  "dataset_sources": ["<KAGGLE_USERNAME>/vlsi-rag-raft-dataset"],
   "competition_sources": [],
   "model_sources": [],
   "summary": "4-bit QLoRA RAFT fine-tuning of gemma-4-E4B-it on Kaggle T4.",

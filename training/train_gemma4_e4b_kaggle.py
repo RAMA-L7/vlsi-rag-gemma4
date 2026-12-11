@@ -9,8 +9,43 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import subprocess
 import sys
 from pathlib import Path
+
+# ---------------------------------------------------------------------------
+# Top-of-file default constants (overridden by CLI flags).
+# `kaggle kernels push` runs with no CLI args -> smoke test, no GGUF, no HF push.
+# ---------------------------------------------------------------------------
+RUN_MODE = "smoke"            # "smoke" | "full"
+EXPORT_GGUF = False           # export Q4_K_M GGUF after training
+HF_REPO_ID = ""               # HF repo id for adapter push; empty = skip push
+
+
+def _bootstrap_kaggle_runtime() -> None:
+    """Install GPU deps only on Kaggle when unsloth is missing.
+
+    Guarded so local CPU .venv is never touched.
+    """
+    if not os.path.exists("/kaggle/working"):
+        return
+    try:
+        import unsloth  # noqa: F401
+        return
+    except ImportError:
+        pass
+    pkgs = [
+        "unsloth",
+        "transformers>=5.10.1",
+        "trl>=0.16.0",
+        "peft>=0.19.0",
+        "datasets",
+        "accelerate",
+    ]
+    subprocess.check_call([sys.executable, "-m", "pip", "install", "-q"] + pkgs)
+
+
+_bootstrap_kaggle_runtime()
 
 
 def _import_unsloth():
@@ -21,6 +56,30 @@ def _import_unsloth():
 def _import_trainer():
     from trl import SFTTrainer, SFTConfig
     return SFTTrainer, SFTConfig
+
+
+def _resolve_kaggle_input(path: str) -> str:
+    """If running on Kaggle and a same-named file exists under /kaggle/input/<slug>/,
+    return that path; otherwise return the original path unchanged."""
+    if not os.path.exists("/kaggle/input"):
+        return path
+    name = os.path.basename(path)
+    for root, _dirs, files in os.walk("/kaggle/input"):
+        if name in files:
+            return os.path.join(root, name)
+    return path
+
+
+def _get_hf_token() -> str | None:
+    """Read HF_TOKEN from Kaggle User Secrets, falling back to env."""
+    try:
+        from kaggle_secrets import UserSecretsClient  # type: ignore
+        token = UserSecretsClient().get_secret("HF_TOKEN")
+        if token:
+            return token
+    except Exception:
+        pass
+    return os.environ.get("HF_TOKEN")
 
 
 def load_dataset(train_path: str, val_path: str):
@@ -39,6 +98,14 @@ def train(
     hf_token: str | None = None,
     hf_repo_id: str | None = None,
 ) -> dict:
+    # Resolve dataset paths for Kaggle input mount.
+    train_path = _resolve_kaggle_input(train_path)
+    val_path = _resolve_kaggle_input(val_path)
+
+    # On Kaggle without explicit output dir, write to /kaggle/working/outputs/.
+    if os.path.exists("/kaggle/working") and output_dir == "outputs/adapter":
+        output_dir = "/kaggle/working/outputs/adapter"
+
     FastModel, get_chat_template, train_on_responses_only = _import_unsloth()
     SFTTrainer, SFTConfig = _import_trainer()
 
@@ -129,12 +196,15 @@ def train(
         model.save_pretrained_gguf(output_dir, quantization_method="q4_k_m")
         result["gguf"] = os.path.join(output_dir, "model.q4_k_m.gguf")
 
+    # HF push only when repo id + token are present; otherwise skip cleanly.
     if hf_repo_id and hf_token:
         from huggingface_hub import HfApi
         api = HfApi(token=hf_token)
         api.create_repo(repo_id=hf_repo_id, private=True, exist_ok=True)
         api.upload_folder(folder_path=output_dir, repo_id=hf_repo_id, repo_type="model")
         result["hf_repo_id"] = hf_repo_id
+    else:
+        result["hf_push_skipped"] = True
 
     return result
 
@@ -144,18 +214,24 @@ def main() -> None:
     parser.add_argument("--train", default="training/raft_train.jsonl")
     parser.add_argument("--val", default="training/raft_val.jsonl")
     parser.add_argument("--output-dir", default="outputs/adapter")
-    parser.add_argument("--smoke-test", action="store_true", default=True,
-                        help="Run 15-step smoke test (default)")
-    parser.add_argument("--full-run", action="store_true", default=False,
+    parser.add_argument("--smoke-test", action="store_true", default=RUN_MODE == "smoke",
+                        help="Run 15-step smoke test")
+    parser.add_argument("--full-run", action="store_true", default=RUN_MODE == "full",
                         help="Run 2-3 epochs instead of smoke test")
-    parser.add_argument("--export-gguf", action="store_true", default=False,
+    parser.add_argument("--export-gguf", action="store_true", default=EXPORT_GGUF,
                         help="Export Q4_K_M GGUF")
-    parser.add_argument("--hf-repo-id", default=None)
+    parser.add_argument("--hf-repo-id", default=HF_REPO_ID or None)
     args = parser.parse_args()
 
-    max_steps = 15 if args.smoke_test and not args.full_run else -1
-    num_train_epochs = 2 if args.full_run else None
-    hf_token = os.environ.get("HF_TOKEN")
+    if args.full_run:
+        max_steps = -1
+        num_train_epochs = 2
+    else:
+        max_steps = 15
+        num_train_epochs = None
+
+    hf_token = _get_hf_token()
+    hf_repo_id = args.hf_repo_id or None
 
     result = train(
         train_path=args.train,
@@ -165,7 +241,7 @@ def main() -> None:
         num_train_epochs=num_train_epochs,
         export_gguf=args.export_gguf,
         hf_token=hf_token,
-        hf_repo_id=args.hf_repo_id,
+        hf_repo_id=hf_repo_id,
     )
     print(json.dumps(result, indent=2))
 

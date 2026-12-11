@@ -1,0 +1,16 @@
+{
+  "id": "<KAGGLE_USERNAME>/vlsi-rag-raft-dataset",
+  "title": "VLSI RAG RAFT Dataset",
+  "code_file": "training/build_raft_dataset.py",
+  "language": "python",
+  "dataset_sources": [],
+  "kernels_sources": [],
+  "competition_sources": [],
+  "description": "RAFT train/val JSONL dataset for gemma-4-E4B-it VLSI fine-tuning.",
+  "is_private": true,
+  "licenses": [
+    {
+      "name": "CC0-1.0"
+    }
+  ]
+}
