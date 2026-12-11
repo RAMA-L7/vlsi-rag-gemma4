@@ -1,0 +1,16 @@
+.env
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+storage/
+outputs/
+*.gguf
+*.safetensors
+*.bin
+data/raw_docs/*
+.kaggle/
+!.gitkeep
+.DS_Store
+.idea/
+.vscode/
