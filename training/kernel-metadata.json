@@ -1,0 +1,14 @@
+{
+  "id": "antigravity/vlsi-gemma4-e4b-raft-qlora",
+  "title": "VLSI Gemma-4-E4B RAFT QLoRA (T4)",
+  "code_file": "training/train_gemma4_e4b_kaggle.py",
+  "language": "python",
+  "kernel_type": "script",
+  "enable_gpu": true,
+  "enable_internet": true,
+  "dataset_sources": [],
+  "competition_sources": [],
+  "model_sources": [],
+  "summary": "4-bit QLoRA RAFT fine-tuning of gemma-4-E4B-it on Kaggle T4.",
+  "description": "Smoke test (15 steps) then full run (2 epochs), Q4_K_M GGUF export, optional HF Hub push via HF_TOKEN secret."
+}

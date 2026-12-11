@@ -1,0 +1,174 @@
+"""Kaggle T4 QLoRA fine-tuning script for gemma-4-E4B-it (RAFT).
+
+Runs on Kaggle T4 GPU only. Local import is syntax-only (no torch/unsloth at
+module import time) so the CPU-only .venv stays clean.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+from pathlib import Path
+
+
+def _import_unsloth():
+    from unsloth import FastModel, get_chat_template, train_on_responses_only
+    return FastModel, get_chat_template, train_on_responses_only
+
+
+def _import_trainer():
+    from trl import SFTTrainer, SFTConfig
+    return SFTTrainer, SFTConfig
+
+
+def load_dataset(train_path: str, val_path: str):
+    from datasets import load_dataset
+    data = load_dataset("json", data_files={"train": train_path, "val": val_path})
+    return data["train"], data["val"]
+
+
+def train(
+    train_path: str = "training/raft_train.jsonl",
+    val_path: str = "training/raft_val.jsonl",
+    output_dir: str = "outputs/adapter",
+    max_steps: int = 15,
+    num_train_epochs: int | None = None,
+    export_gguf: bool = False,
+    hf_token: str | None = None,
+    hf_repo_id: str | None = None,
+) -> dict:
+    FastModel, get_chat_template, train_on_responses_only = _import_unsloth()
+    SFTTrainer, SFTConfig = _import_trainer()
+
+    model, tokenizer = FastModel.from_pretrained(
+        model_name="unsloth/gemma-4-E4B-it",
+        max_seq_length=2048,
+        load_in_4bit=True,
+        finetune_vision_layers=False,
+    )
+
+    # LoRA config: r=16, lora_alpha=16
+    from peft import LoraConfig, get_peft_model  # noqa: E402
+    model = get_peft_model(
+        model,
+        LoraConfig(r=16, lora_alpha=16, target_modules="all-linear", lora_dropout=0.05, bias="none"),
+    )
+
+    # Pre-train assertions: single BOS token, non-zero labels
+    bos = tokenizer.bos_token
+    assert bos is not None, "BOS token missing"
+    ids = tokenizer(bos, add_special_tokens=False)["input_ids"]
+    assert len(ids) == 1, f"Expected single BOS token, got {ids}"
+
+    tokenizer = get_chat_template(tokenizer, chat_template="gemma-4")
+
+    train_ds, val_ds = load_dataset(train_path, val_path)
+
+    def apply_chat_template(example):
+        texts = tokenizer.apply_chat_template(
+            example["messages"], tokenize=False, add_generation_prompt=False
+        )
+        return {"text": texts}
+
+    train_ds = train_ds.map(apply_chat_template)
+    val_ds = val_ds.map(apply_chat_template)
+
+    trainer = SFTTrainer(
+        model=model,
+        tokenizer=tokenizer,
+        train_dataset=train_ds,
+        eval_dataset=val_ds,
+        dataset_text_field="text",
+        max_seq_length=2048,
+        args=SFTConfig(
+            max_steps=max_steps,
+            num_train_epochs=num_train_epochs if num_train_epochs else 1,
+            learning_rate=1e-4,
+            fp16=not True,   # fp16 = not bf16; bf16=True on T4 -> fp16=False
+            max_grad_norm=0.3,
+            optim="adamw_8bit",
+            per_device_train_batch_size=2,
+            gradient_accumulation_steps=2,
+            warmup_steps=5,
+            logging_steps=5,
+            save_steps=max_steps,
+            output_dir=output_dir,
+            report_to="none",
+        ),
+    )
+    trainer = train_on_responses_only(
+        trainer,
+        instruction_part="<|start_header_id|>user<|end_header_id|>\n\n",
+        response_part="<|start_header_id|>assistant<|end_header_id|>\n\n",
+    )
+
+    # Gemma 4 turn markers
+    tokenizer.chat_template = (
+        "{{ bos_token }}{% for message in messages %}"
+        "{% if message['role'] == 'user' %}<|turn>user\n{{ message['content'] }}<|eot_id|>"
+        "{% elif message['role'] == 'assistant' %}<|turn>model\n{{ message['content'] }}<|eot_id|>"
+        "{% endif %}{% endfor %}"
+    )
+
+    trainer.train()
+
+    # Non-zero label assertion post-train
+    batch = train_ds[0]
+    toks = tokenizer(batch["text"], return_tensors="pt")["input_ids"]
+    assert toks.sum().item() != 0, "Zero labels detected"
+
+    Path(output_dir).mkdir(parents=True, exist_ok=True)
+    model.save_pretrained(output_dir)
+    tokenizer.save_pretrained(output_dir)
+
+    result = {"adapter_dir": output_dir, "max_steps": max_steps}
+
+    if export_gguf:
+        model.save_pretrained_gguf(output_dir, quantization_method="q4_k_m")
+        result["gguf"] = os.path.join(output_dir, "model.q4_k_m.gguf")
+
+    if hf_repo_id and hf_token:
+        from huggingface_hub import HfApi
+        api = HfApi(token=hf_token)
+        api.create_repo(repo_id=hf_repo_id, private=True, exist_ok=True)
+        api.upload_folder(folder_path=output_dir, repo_id=hf_repo_id, repo_type="model")
+        result["hf_repo_id"] = hf_repo_id
+
+    return result
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Kaggle T4 gemma-4-E4B RAFT fine-tune")
+    parser.add_argument("--train", default="training/raft_train.jsonl")
+    parser.add_argument("--val", default="training/raft_val.jsonl")
+    parser.add_argument("--output-dir", default="outputs/adapter")
+    parser.add_argument("--smoke-test", action="store_true", default=True,
+                        help="Run 15-step smoke test (default)")
+    parser.add_argument("--full-run", action="store_true", default=False,
+                        help="Run 2-3 epochs instead of smoke test")
+    parser.add_argument("--export-gguf", action="store_true", default=False,
+                        help="Export Q4_K_M GGUF")
+    parser.add_argument("--hf-repo-id", default=None)
+    args = parser.parse_args()
+
+    max_steps = 15 if args.smoke_test and not args.full_run else -1
+    num_train_epochs = 2 if args.full_run else None
+    hf_token = os.environ.get("HF_TOKEN")
+
+    result = train(
+        train_path=args.train,
+        val_path=args.val,
+        output_dir=args.output_dir,
+        max_steps=max_steps,
+        num_train_epochs=num_train_epochs,
+        export_gguf=args.export_gguf,
+        hf_token=hf_token,
+        hf_repo_id=args.hf_repo_id,
+    )
+    print(json.dumps(result, indent=2))
+
+
+if __name__ == "__main__":
+    main()

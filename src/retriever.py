@@ -60,11 +60,16 @@ def hybrid_search(
 
     # ---- FlashRank rerank ----
     if reranker is None:
-        from flashrank import Ranker
+        from flashrank import Ranker, RerankRequest
 
         reranker = Ranker(model_name="ms-marco-MiniLM-L-12-v2")
     passages = [{"id": cid, "text": chunk_by_id[cid].text} for cid in candidate_ids]
-    reranked = reranker.rerank(query=query, passages=passages)
+    try:
+        from flashrank import RerankRequest  # noqa: F841
+
+        reranked = reranker.rerank(RerankRequest(query=query, passages=passages))
+    except TypeError:
+        reranked = reranker.rerank(query=query, passages=passages)
 
     results: list[ChunkWithScore] = []
     for item in reranked[:top_k]:
