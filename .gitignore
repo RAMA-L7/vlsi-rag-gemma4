@@ -11,6 +11,8 @@ models/
 *.bin
 eval/*.log
 eval/*.pid
+eval/*_real*
+training/*_real.jsonl
 data/raw_docs/*
 .kaggle/
 !.gitkeep

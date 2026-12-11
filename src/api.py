@@ -75,13 +75,14 @@ def health() -> dict:
 def ingest(body: IngestBody) -> dict:
     from qdrant_client import QdrantClient
     from fastembed import TextEmbedding
+    from src.ingest import ingest as ingest_fn
 
     client = QdrantClient(path="storage/qdrant_db")
     embedder = TextEmbedding()
     chunks = ingest_fn(
         body.paths, client=client, embed_fn=lambda texts: list(embedder.embed(texts))
     )
-    return {"chunks": len(chunks)}
+    return {"chunks": chunks}
 
 
 @app.post("/query")

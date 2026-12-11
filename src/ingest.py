@@ -15,12 +15,12 @@ from src.config import Chunk
 
 
 def parse_markdown(path: str) -> list[dict[str, Any]]:
-    """Read a markdown file and split into page blocks.
+    """Read a markdown/text/v/sdc file and split into page blocks.
 
     A page is text between ``# Page N`` markers; if none exist the whole file is
     one page numbered 1.
     """
-    text = Path(path).read_text(encoding="utf-8")
+    text = Path(path).read_text(encoding="utf-8", errors="replace")
     source = Path(path).name
     pages: list[dict[str, Any]] = []
     parts = re.split(r"\n# Page (\d+)\n", text)
@@ -38,6 +38,45 @@ def parse_markdown(path: str) -> list[dict[str, Any]]:
                 )
             idx += 2
     return pages
+
+
+def parse_pdf(path: str) -> list[dict[str, Any]]:
+    """Parse a PDF file into page blocks via pymupdf4llm.
+
+    Falls back to treating the file as text if pymupdf4llm is unavailable or
+    extraction fails.
+    """
+    source = Path(path).name
+    try:
+        import pymupdf4llm  # type: ignore
+
+        md_text = pymupdf4llm.to_markdown(path)
+    except Exception:
+        md_text = None
+    if not md_text:
+        try:
+            md_text = Path(path).read_text(encoding="utf-8", errors="replace")
+        except Exception:
+            md_text = ""
+    pages: list[dict[str, Any]] = []
+    # pymupdf4llm output may contain page breaks; split on form feeds.
+    parts = re.split(r"\f", md_text)
+    if len(parts) == 1:
+        if md_text.strip():
+            pages.append({"text": md_text.strip(), "source": source, "page": 1})
+    else:
+        for idx, part in enumerate(parts, start=1):
+            if part.strip():
+                pages.append({"text": part.strip(), "source": source, "page": idx})
+    return pages
+
+
+def parse_file(path: str) -> list[dict[str, Any]]:
+    """Dispatch to the right parser by file extension."""
+    suffix = Path(path).suffix.lower()
+    if suffix == ".pdf":
+        return parse_pdf(path)
+    return parse_markdown(path)
 
 
 def chunk_pages(
@@ -100,7 +139,7 @@ def ingest(
 
     all_chunks: list[Chunk] = []
     for path in paths:
-        pages = parse_markdown(path)
+        pages = parse_file(path)
         all_chunks.extend(chunk_pages(pages))
 
     if not all_chunks:

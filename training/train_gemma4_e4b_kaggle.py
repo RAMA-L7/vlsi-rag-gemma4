@@ -213,6 +213,10 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Kaggle T4 gemma-4-E4B RAFT fine-tune")
     parser.add_argument("--train", default="training/raft_train.jsonl")
     parser.add_argument("--val", default="training/raft_val.jsonl")
+    parser.add_argument("--train-file", default=None,
+                        help="Override train dataset path (Colab portability)")
+    parser.add_argument("--val-file", default=None,
+                        help="Override validation dataset path (Colab portability)")
     parser.add_argument("--output-dir", default="outputs/adapter")
     parser.add_argument("--smoke-test", action="store_true", default=RUN_MODE == "smoke",
                         help="Run 15-step smoke test")
@@ -233,9 +237,12 @@ def main() -> None:
     hf_token = _get_hf_token()
     hf_repo_id = args.hf_repo_id or None
 
+    train_path = args.train_file or args.train
+    val_path = args.val_file or args.val
+
     result = train(
-        train_path=args.train,
-        val_path=args.val,
+        train_path=train_path,
+        val_path=val_path,
         output_dir=args.output_dir,
         max_steps=max_steps,
         num_train_epochs=num_train_epochs,
