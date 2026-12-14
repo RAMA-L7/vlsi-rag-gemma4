@@ -208,17 +208,33 @@ def train(
         result["gguf"] = os.path.join(output_dir, "model.q4_k_m.gguf")
 
     if export_lora_gguf:
+        # Locate convert_lora_to_gguf.py: prefer unsloth's bundled copy, else
+        # shallow-clone llama.cpp into /tmp/llama_cpp_lora.
+        convert_script = "/root/.unsloth/llama.cpp/convert_lora_to_gguf.py"
+        if not os.path.exists(convert_script):
+            clone_dir = "/tmp/llama_cpp_lora"
+            if not os.path.exists(os.path.join(clone_dir, "convert_lora_to_gguf.py")):
+                subprocess.check_call(
+                    [
+                        "git", "clone", "--depth", "1",
+                        "https://github.com/ggml-org/llama.cpp", clone_dir,
+                    ]
+                )
+            convert_script = os.path.join(clone_dir, "convert_lora_to_gguf.py")
         subprocess.check_call(
             [
                 sys.executable,
-                "training/convert_lora_to_gguf.py",
-                "--adapter-dir",
+                convert_script,
                 output_dir,
-                "--quantization",
-                "q4_k_m",
+                "--base-model-id",
+                "unsloth/gemma-4-E4B-it",
+                "--outfile",
+                os.path.join(output_dir, "lora-f16.gguf"),
+                "--outtype",
+                "f16",
             ]
         )
-        result["lora_gguf"] = os.path.join(output_dir, "lora_model.q4_k_m.gguf")
+        result["lora_gguf"] = os.path.join(output_dir, "lora-f16.gguf")
 
     # HF push only when repo id + token are present; otherwise skip cleanly.
     if hf_repo_id and hf_token:

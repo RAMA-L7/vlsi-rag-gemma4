@@ -310,11 +310,13 @@ def run_eval(
     return out
 
 
-def rescore(input_path: str, results_path: str, output_path: str | None = None) -> dict:
+def rescore(input_path: str, results_path: str, output_path: str | None = None,
+            write_back: bool = False) -> dict:
     """Recompute metrics offline from saved predictions without querying the LLM.
 
     Reads chunks/gold_chunk_ids from --input and answers from --rescore results
-    file, matched by row id.
+    file, matched by row id. If write_back is True, also updates the recomputed
+    summary back into results_path in place.
     """
     rows: list[dict] = []
     with open(input_path, "r", encoding="utf-8") as f:
@@ -342,6 +344,12 @@ def rescore(input_path: str, results_path: str, output_path: str | None = None) 
         Path(output_path).parent.mkdir(parents=True, exist_ok=True)
         with open(output_path, "w", encoding="utf-8") as f:
             json.dump(out, f, indent=2)
+
+    if write_back:
+        saved["summary"] = summary
+        with open(results_path, "w", encoding="utf-8") as f:
+            json.dump(saved, f, indent=2)
+
     md = _markdown(out, None)
     print(md)
     return out
@@ -394,9 +402,16 @@ def main() -> None:
         default=None,
         help="Recompute metrics offline from a saved results JSON (no LLM calls)",
     )
+    parser.add_argument(
+        "--write",
+        action="store_true",
+        default=False,
+        help="With --rescore, write recomputed summary back into results_path in place",
+    )
     args = parser.parse_args()
     if args.rescore:
-        rescore(input_path=args.input, results_path=args.rescore, output_path=args.output)
+        rescore(input_path=args.input, results_path=args.rescore, output_path=args.output,
+                write_back=args.write)
     else:
         run_eval(input_path=args.input, output_path=args.output, compare_path=args.compare)
 

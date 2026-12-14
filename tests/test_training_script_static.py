@@ -104,6 +104,25 @@ def test_export_lora_gguf_flag():
     assert "--export-lora-gguf" in src
 
 
+def test_export_lora_gguf_locates_convert_script():
+    src = _source()
+    # Must locate convert_lora_to_gguf.py via unsloth path or /tmp clone
+    assert "/root/.unsloth/llama.cpp/convert_lora_to_gguf.py" in src
+    assert "/tmp/llama_cpp_lora" in src
+    assert "convert_lora_to_gguf.py" in src
+
+
+def test_export_lora_gguf_cli_args():
+    src = _source()
+    # Must invoke with --base-model-id, --outfile lora-f16.gguf, --outtype f16
+    assert "--base-model-id" in src
+    assert "unsloth/gemma-4-E4B-it" in src
+    assert "--outfile" in src
+    assert "lora-f16.gguf" in src
+    assert "--outtype" in src
+    assert "f16" in src
+
+
 def test_cli_flags():
     src = _source()
     for flag in ("--smoke-test", "--full-run", "--export-gguf", "--export-lora-gguf",

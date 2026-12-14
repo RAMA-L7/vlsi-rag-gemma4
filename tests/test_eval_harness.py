@@ -219,6 +219,38 @@ def test_rescore_works_offline():
                 os.remove(p)
 
 
+def test_rescore_write_back_updates_results_file():
+    """--write with --rescore writes recomputed summary back into results file."""
+    import json, tempfile, os
+    rows = [_row("A1", True,
+                 [{"chunk_id": "c1", "text": "gold text", "source": "s.md", "page": 1}],
+                 ["c1"])]
+    inp = tempfile.mktemp(suffix=".jsonl")
+    saved = tempfile.mktemp(suffix=".json")
+    try:
+        with open(inp, "w", encoding="utf-8") as f:
+            for r in rows:
+                f.write(json.dumps(r) + "\n")
+        with open(saved, "w", encoding="utf-8") as f:
+            json.dump({"results": [{"id": "A1", "answer": "The answer is [C1].",
+                                    "latency_s": 0.5, "refused": False, "answerable": True}],
+                       "summary": {"stale": True}}, f)
+
+        from eval.run_eval import rescore  # noqa: E402
+        rescore(input_path=inp, results_path=saved, output_path=None, write_back=True)
+
+        with open(saved, "r", encoding="utf-8") as f:
+            updated = json.load(f)
+        # Summary was recomputed: [C1] valid and gold [C1] -> both precisions 1.0
+        assert updated["summary"]["gold_citation_precision"] == 1.0
+        assert updated["summary"]["valid_citation_precision"] == 1.0
+        assert "stale" not in updated["summary"]
+    finally:
+        for p in (inp, saved):
+            if os.path.exists(p):
+                os.remove(p)
+
+
 def test_golden_eval_oracle_not_all_c1():
     """All oracle chunks must not sit at [C1]; positions must be rotated."""
     import json
