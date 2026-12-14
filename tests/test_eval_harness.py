@@ -238,3 +238,96 @@ def test_golden_eval_oracle_not_all_c1():
     assert positions, "no oracle positions found"
     assert positions != {1}, f"all oracles at [C1]: {positions}"
 
+
+def test_messages_format_gold_chunk_ids_from_assistant():
+    """messages-format row with oracle at [C4] resolves gold_chunk_ids to [C4] only."""
+    from eval.run_eval import _normalize_row
+
+    row = {
+        "doc_id": "ssta.md",
+        "sample_type": "single_chunk_oracle",
+        "messages": [
+            {"role": "system", "content": "sys"},
+            {"role": "user", "content": "[C1 | source: d1.md, p.1] distractor1\n[C2 | source: d1.md, p.2] distractor2\n[C3 | source: d1.md, p.3] distractor3\n[C4 | source: ssta.md, p.1] oracle text"},
+            {"role": "assistant", "content": "The answer is [C4]."},
+        ],
+    }
+    normalized = _normalize_row(row)
+    assert normalized["gold_chunk_ids"] == ["C4"], f"expected ['C4'], got {normalized.get('gold_chunk_ids')}"
+    assert normalized["answerable"] is True
+
+
+def test_messages_format_refusal_row_empty_gold():
+    """unanswerable messages-format row gets gold_chunk_ids=[]."""
+    from eval.run_eval import _normalize_row
+
+    row = {
+        "doc_id": "ssta.md",
+        "sample_type": "unanswerable",
+        "messages": [
+            {"role": "system", "content": "sys"},
+            {"role": "user", "content": "[C1 | source: d1.md, p.1] distractor\n[C2 | source: d1.md, p.2] distractor"},
+            {"role": "assistant", "content": "Insufficient context in the retrieved VLSI documents to answer this reliably."},
+        ],
+    }
+    normalized = _normalize_row(row)
+    assert normalized["gold_chunk_ids"] == [], f"expected [], got {normalized.get('gold_chunk_ids')}"
+    assert normalized["answerable"] is False
+
+
+def test_top_level_gold_chunk_ids_takes_precedence():
+    """Explicit top-level gold_chunk_ids is preferred over assistant-derived."""
+    from eval.run_eval import _normalize_row
+
+    row = {
+        "id": "X1",
+        "query": "q?",
+        "chunks": [{"chunk_id": "c1", "text": "t1", "source": "s.md", "page": 1}],
+        "answerable": True,
+        "gold_chunk_ids": ["C1"],
+        "reference_answer": "The answer is [C1].",
+    }
+    normalized = _normalize_row(row)
+    assert normalized["gold_chunk_ids"] == ["C1"]
+
+
+def test_rescore_with_input_recomputes_offline():
+    """--rescore with --input recomputes exact precision/recall offline."""
+    from eval.run_eval import rescore
+    import json, tempfile, os
+
+    rows = [
+        {
+            "id": "A1",
+            "query": "q?",
+            "chunks": [
+                {"chunk_id": "c1", "text": "gold text", "source": "s.md", "page": 1},
+                {"chunk_id": "c2", "text": "distractor text", "source": "s.md", "page": 2},
+            ],
+            "answerable": True,
+            "gold_chunk_ids": ["C1"],
+            "reference_answer": "ans",
+        },
+    ]
+    inp = tempfile.mktemp(suffix=".jsonl")
+    saved = tempfile.mktemp(suffix=".json")
+    outp = tempfile.mktemp(suffix=".json")
+    try:
+        with open(inp, "w", encoding="utf-8") as f:
+            for r in rows:
+                f.write(json.dumps(r) + "\n")
+        with open(saved, "w", encoding="utf-8") as f:
+            json.dump({"results": [{"id": "A1", "answer": "The answer is [C2].",
+                                    "latency_s": 0.5, "refused": False, "answerable": True}]}, f)
+
+        summary = rescore(input_path=inp, results_path=saved, output_path=outp)["summary"]
+        # cited [C2] is not in gold [C1] -> gold precision 0.0, recall 0.0
+        assert summary["gold_citation_precision"] == 0.0, summary
+        assert summary["gold_citation_recall"] == 0.0, summary
+        assert summary["valid_citation_precision"] == 1.0, summary  # [C2] is a valid position
+        assert os.path.exists(outp)
+    finally:
+        for p in (inp, saved, outp):
+            if os.path.exists(p):
+                os.remove(p)
+

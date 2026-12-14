@@ -32,23 +32,57 @@ def _extract_citations(answer: str, n: int) -> list[int]:
     return sorted(k for k in all_cites if 1 <= k <= n)
 
 
+def _gold_chunk_ids_from_positions(positions: set[int]) -> list[str]:
+    """Convert a set of 1-based positions to ["C1", "C4", ...] format."""
+    return [f"C{p}" for p in sorted(positions)]
+
+
+def _positions_from_gold_chunk_ids(gold_chunk_ids: list, n_chunks: int) -> set[int]:
+    """Convert gold_chunk_ids (["C1", ...] or chunk IDs) to a set of 1-based positions."""
+    positions: set[int] = set()
+    for gid in gold_chunk_ids or []:
+        if isinstance(gid, str) and gid.startswith("C"):
+            try:
+                p = int(gid[1:])
+                if p >= 1:
+                    positions.add(p)
+            except ValueError:
+                pass
+        else:
+            gid_str = str(gid)
+            # Will be resolved against chunks by caller if needed
+            positions.add(-1)  # sentinel: unresolved chunk ID
+    return positions
+
+
 def _normalize_row(row: dict) -> dict:
-    """Normalize a row to have top-level query/chunks/answerable fields.
+    r"""Normalize a row to have top-level query/chunks/answerable/gold_chunk_ids fields.
 
     Supports both the original golden_eval format (query + chunks) and the
     generate_seed_qa.py format (messages with embedded context + question).
+
+    Always prefers explicit top-level `gold_chunk_ids` when present. When a
+    messages-format row lacks top-level `gold_chunk_ids`, derives them from the
+    reference assistant message's [C\d+] citations — NEVER by matching doc_id
+    or chunk headers in the user message.
     """
     if row.get("query") and row.get("chunks") is not None:
+        if "gold_chunk_ids" not in row:
+            row["gold_chunk_ids"] = []
         return row
 
     if "messages" in row and len(row["messages"]) >= 2:
         user_content = row["messages"][1].get("content", "")
+        assistant_content = (
+            row["messages"][2].get("content", "") if len(row["messages"]) >= 3 else ""
+        )
         query = ""
         chunks = []
         if "\n\nQuestion: " in user_content:
             query = user_content.split("\n\nQuestion: ", 1)[1]
         import re as _re
 
+        # Parse ALL chunk headers from user message (confirming [C1]-[C4] for 4-chunk prompts)
         for m in _re.finditer(
             r"\[C(\d+) \| source: ([^,]+), p\.(\d+)\] (.+?)(?=\n\[C\d+ \||\Z)",
             user_content,
@@ -63,10 +97,22 @@ def _normalize_row(row: dict) -> dict:
             )
         answerable = row.get("sample_type", "") != "unanswerable"
         stable_id = hashlib.md5(user_content.encode()).hexdigest()[:12]
-        # Oracle chunk is always rendered first ([C1]); gold positions derived from it.
-        gold_positions = {1} if (answerable and chunks) else set()
-        return {**row, "query": query, "chunks": chunks, "answerable": answerable,
-                "id": f"{row.get('doc_id','doc')}::{stable_id}", "_gold_positions": gold_positions}
+
+        # Derive gold_chunk_ids from assistant message's [C\d+] citations only.
+        # Empty list for refusal rows. NEVER derive from user-message chunk headers.
+        gold_chunk_ids: list[str] = []
+        if answerable:
+            cited = _extract_all_citations(assistant_content)
+            gold_chunk_ids = [f"C{p}" for p in sorted(cited)]
+
+        return {
+            **row,
+            "query": query,
+            "chunks": chunks,
+            "answerable": answerable,
+            "id": f"{row.get('doc_id','doc')}::{stable_id}",
+            "gold_chunk_ids": gold_chunk_ids,
+        }
 
     return row
 
@@ -95,15 +141,27 @@ def _compute_metrics(rows: list[dict], answers: dict[str, str]) -> dict:
         chunks = row.get("chunks", [])
         n = len(chunks)
         answerable = row.get("answerable", False)
-        gold_chunk_ids = set(row.get("gold_chunk_ids", []))
+        gold_chunk_ids = row.get("gold_chunk_ids", [])
 
-        # gold positions: 1-based prompt indices of chunks whose chunk_id is gold
-        if "_gold_positions" in row:
-            gold_positions = set(row["_gold_positions"])
-        else:
-            gold_positions = {
-                i for i, c in enumerate(chunks, start=1) if c.get("chunk_id") in gold_chunk_ids
-            }
+        # Convert gold_chunk_ids to 1-based positions.
+        # Supports two formats:
+        #   1. ["C1", "C4", ...] → position = int after "C"
+        #   2. Raw chunk IDs → match against chunks' chunk_id fields
+        gold_positions: set[int] = set()
+        chunk_id_to_pos = {c.get("chunk_id", ""): i for i, c in enumerate(chunks, start=1)}
+        for gid in gold_chunk_ids or []:
+            if isinstance(gid, str) and gid.startswith("C"):
+                try:
+                    p = int(gid[1:])
+                    if 1 <= p <= n:
+                        gold_positions.add(p)
+                except ValueError:
+                    pass
+            else:
+                # Raw chunk ID: look up its position in the rendered chunks
+                gid_str = str(gid)
+                if gid_str in chunk_id_to_pos:
+                    gold_positions.add(chunk_id_to_pos[gid_str])
 
         emitted = _extract_all_citations(answer)
         refused = answer.strip() == contract.abstention_string

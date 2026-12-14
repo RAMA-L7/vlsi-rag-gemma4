@@ -560,11 +560,14 @@ def generate_real_dataset(
     golden_rows.extend(golden_unanswerable_rows)
     rng.shuffle(golden_rows)
 
-    # Strip auxiliary fields before writing
+    # Strip auxiliary fields but KEEP explicit gold_chunk_ids
     def strip_aux(rows: list[dict]) -> list[dict]:
         out = []
         for r in rows:
             clean = {k: v for k, v in r.items() if not k.startswith("_")}
+            # Preserve explicit gold_chunk_ids for eval alignment
+            if "_gold_chunk_ids" in r:
+                clean["gold_chunk_ids"] = r["_gold_chunk_ids"]
             out.append(clean)
         return out
 
