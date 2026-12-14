@@ -75,9 +75,19 @@ def validate(
             # [Ck] validity: every cited [Ck] in assistant answer must exist in user prompt (1<=k<=n)
             n = _n_chunks_in_user(user_msg)
             cited = {int(m.group(1)) for m in _CITATION_RE.finditer(answer)}
+            # gold chunk ids for this row (from messages if present)
+            gold_chunk_ids = set(row.get("gold_chunk_ids", []))
+            # Non-refusal rows must cite at least one [Ck]
+            is_refusal = answer.strip() == contract.abstention_string
+            if not is_refusal and not cited:
+                errors.append(f"{label}[{idx}]: non-refusal answer has zero [Ck] citations")
+            # every cited [Ck] must be in range
             for k in cited:
                 if not (1 <= k <= n):
                     errors.append(f"{label}[{idx}]: assistant cites [C{k}] but only {n} chunks rendered")
+                # cited indices must match gold_chunk_ids when present
+                if gold_chunk_ids and k not in {int(g.split("::")[-1]) if "::" in g else int(g) for g in gold_chunk_ids}:
+                    errors.append(f"{label}[{idx}]: assistant cites [C{k}] not in gold_chunk_ids {sorted(gold_chunk_ids)}")
             # refusal string on unanswerable
             if row.get("sample_type") == "unanswerable":
                 if answer.strip() != contract.abstention_string:
@@ -100,6 +110,11 @@ def validate(
         errors.append(f"doc_id leak train vs golden_eval: {sorted(leak_train)}")
     if leak_val:
         errors.append(f"doc_id leak val vs golden_eval: {sorted(leak_val)}")
+
+    # Refusal row minimum: train must have >=1 refusal row when len(train) >= 20
+    train_refusal_rows = [r for r in train_rows if r.get("sample_type") == "unanswerable"]
+    if len(train_rows) >= 20 and len(train_refusal_rows) == 0:
+        errors.append("train has 0 refusal rows but len(train) >= 20")
 
     passed = len(errors) == 0
     report = {

@@ -96,3 +96,32 @@ def test_token_ceiling_fails():
         report = validate(train_path=train, val_path=val, golden_eval_path=None)
         assert report["passed"] is False
         assert any("chars >" in e for e in report["errors"]), report["errors"]
+
+
+def test_uncited_non_refusal_row_fails():
+    """A non-refusal answer with zero [Ck] tags must fail validation."""
+    with tempfile.TemporaryDirectory() as d:
+        train = os.path.join(d, "train.jsonl")
+        val = os.path.join(d, "val.jsonl")
+        _write_jsonl(train, [
+            _row("d1.md", "single_chunk_oracle", "No citations here at all.", "[C1 | source: d1.md, p.1] text here"),
+        ])
+        _write_jsonl(val, [])
+        report = validate(train_path=train, val_path=val, golden_eval_path=None)
+        assert report["passed"] is False
+        assert any("zero [Ck] citations" in e for e in report["errors"]), report["errors"]
+
+
+def test_refusal_row_minimum_train_fails():
+    """train with >=20 rows and 0 refusal rows must fail validation."""
+    with tempfile.TemporaryDirectory() as d:
+        train = os.path.join(d, "train.jsonl")
+        val = os.path.join(d, "val.jsonl")
+        rows = []
+        for i in range(20):
+            rows.append(_row("d1.md", "single_chunk_oracle", f"Ans [C{i%4+1}].", f"[C{i%4+1} | source: d1.md, p.1] t{i}"))
+        _write_jsonl(train, rows)
+        _write_jsonl(val, [])
+        report = validate(train_path=train, val_path=val, golden_eval_path=None)
+        assert report["passed"] is False
+        assert any("0 refusal rows" in e for e in report["errors"]), report["errors"]
