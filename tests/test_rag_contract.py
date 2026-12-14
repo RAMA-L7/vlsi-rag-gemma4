@@ -15,6 +15,8 @@ from src.rag_pipeline import RAGPipeline  # noqa: E402
 class FakeLLM:
     def __init__(self, answer: str):
         self.answer = answer
+        self.last_latency_s = 0.1
+        self.last_error = None
 
     def chat(self, messages, *, temperature=None, enable_thinking=None):
         return self.answer

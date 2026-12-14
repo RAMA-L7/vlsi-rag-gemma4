@@ -11,8 +11,15 @@ app = FastAPI()
 
 _settings = load_settings()
 _contract = load_contract()
-_llm = LLMClient(_settings, _contract)
+_llm: LLMClient | None = None
 _pipeline: RAGPipeline | None = None
+
+
+def _get_llm() -> LLMClient:
+    global _llm
+    if _llm is None:
+        _llm = LLMClient(_settings, _contract)
+    return _llm
 
 
 class IngestBody(BaseModel):
@@ -45,7 +52,7 @@ def _build_pipeline() -> RAGPipeline:
             hybrid_limit=_contract.hybrid_limit,
         )
 
-    return RAGPipeline(retrieve_fn, _llm, _contract)
+    return RAGPipeline(retrieve_fn, _get_llm(), _contract)
 
 
 def get_pipeline() -> RAGPipeline:
@@ -55,7 +62,7 @@ def get_pipeline() -> RAGPipeline:
             _pipeline = _build_pipeline()
         except Exception:  # pragma: no cover - runtime retrieval setup
             _pipeline = RAGPipeline(
-                lambda query, top_k: [], _llm, _contract
+                lambda query, top_k: [], _get_llm(), _contract
             )
     return _pipeline
 
@@ -92,4 +99,5 @@ def query(body: QueryBody) -> dict:
         "answer": result["answer"],
         "citations": result["citations"],
         "refused": result["refused"],
+        "latency_s": result.get("latency_s"),
     }

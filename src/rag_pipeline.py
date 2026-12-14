@@ -1,7 +1,7 @@
 """RAG pipeline for the VLSI RAG application.
 
 Retrieves chunks, renders them into the prompt contract context, obtains an
-answer from the LLM, and extracts sorted unique citation tokens.
+answer from the LLM, and extracts sorted unique citation tokens with latency.
 """
 
 from __future__ import annotations
@@ -28,6 +28,7 @@ class RAGPipeline:
         self._llm = llm
         self._contract = contract
         self.last_chunks: list = []
+        self.last_latency_s: float | None = None
 
     def query(self, question: str) -> dict:
         retrieved = self._retrieve_fn(question, self._contract.top_k)
@@ -49,6 +50,7 @@ class RAGPipeline:
             {"role": "user", "content": user_message},
         ]
         answer = self._llm.chat(messages)
+        self.last_latency_s = self._llm.last_latency_s
         refused = answer.strip() == self._contract.abstention_string
         cited = {
             int(match.group(1)) for match in _CITATION_RE.finditer(answer)
@@ -57,4 +59,9 @@ class RAGPipeline:
             (f"[C{k}]" for k in cited if 1 <= k <= len(self.last_chunks)),
             key=lambda token: int(token[2:-1]),
         )
-        return {"answer": answer, "citations": citations, "refused": refused}
+        return {
+            "answer": answer,
+            "citations": citations,
+            "refused": refused,
+            "latency_s": self.last_latency_s,
+        }
