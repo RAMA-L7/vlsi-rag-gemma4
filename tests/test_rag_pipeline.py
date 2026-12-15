@@ -132,3 +132,34 @@ def test_query_empty_retrieval():
     assert result["citations"] == []
     assert result["refused"] is False
     assert result["latency_s"] == 0.42
+
+
+def test_query_citation_order_preserved():
+    """Citations appear in order of first citation in the answer, not sorted."""
+    class _OutOfOrderLLM(_FakeLLM):
+        def chat(self, messages, *, temperature=None, enable_thinking=None):
+            return "The answer uses [C2] and [C1]."
+
+    pipeline = _make_pipeline()
+    pipeline._llm = _OutOfOrderLLM(AppSettings_like(), pipeline._contract)
+
+    result = pipeline.query("What is X?")
+
+    assert result["refused"] is False
+    # [C2] appears before [C1] in the answer, so order is ["C2", "C1"]
+    assert result["citations"] == ["C2", "C1"]
+
+
+def test_query_duplicate_citations_deduplicated():
+    """Repeated [C1] citations appear only once."""
+    class _DupLLM(_FakeLLM):
+        def chat(self, messages, *, temperature=None, enable_thinking=None):
+            return "The answer is [C1] and [C1] again [C2]."
+
+    pipeline = _make_pipeline()
+    pipeline._llm = _DupLLM(AppSettings_like(), pipeline._contract)
+
+    result = pipeline.query("What is X?")
+
+    assert result["refused"] is False
+    assert result["citations"] == ["C1", "C2"]

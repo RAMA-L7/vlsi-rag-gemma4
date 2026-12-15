@@ -52,13 +52,16 @@ class RAGPipeline:
         answer = self._llm.chat(messages)
         self.last_latency_s = self._llm.last_latency_s
         refused = answer.strip() == self._contract.abstention_string
-        cited = {
-            int(match.group(1)) for match in _CITATION_RE.finditer(answer)
-        }
-        valid = sorted(
-            k for k in cited if 1 <= k <= len(self.last_chunks)
-        )
-        citations = [f"C{k}" for k in valid]
+        # Extract all [Ck] tags in order of first appearance, deduplicating
+        # and filtering out out-of-range indices (e.g., [C9] with only 2 chunks).
+        cited_ordered: list[int] = []
+        seen: set[int] = set()
+        for match in _CITATION_RE.finditer(answer):
+            k = int(match.group(1))
+            if k not in seen and 1 <= k <= len(self.last_chunks):
+                seen.add(k)
+                cited_ordered.append(k)
+        citations = [f"C{k}" for k in cited_ordered]
         return {
             "answer": answer,
             "citations": citations,

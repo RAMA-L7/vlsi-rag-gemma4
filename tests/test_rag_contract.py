@@ -87,4 +87,4 @@ def test_citations_bounded_by_retrieved_chunks():
     pipeline = RAGPipeline(retrieve_fn, FakeLLM("The answer is [C1] and [C2] and [C9]."), contract)
     result = pipeline.query("what is X?")
     assert result["refused"] is False
-    assert result["citations"] == ["[C1]", "[C2]"]
+    assert result["citations"] == ["C1", "C2"]
