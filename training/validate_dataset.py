@@ -86,8 +86,22 @@ def validate(
                 if not (1 <= k <= n):
                     errors.append(f"{label}[{idx}]: assistant cites [C{k}] but only {n} chunks rendered")
                 # cited indices must match gold_chunk_ids when present
-                if gold_chunk_ids and k not in {int(g.split("::")[-1]) if "::" in g else int(g) for g in gold_chunk_ids}:
-                    errors.append(f"{label}[{idx}]: assistant cites [C{k}] not in gold_chunk_ids {sorted(gold_chunk_ids)}")
+                if gold_chunk_ids:
+                    gold_positions = set()
+                    for g in gold_chunk_ids:
+                        if isinstance(g, str) and g.startswith("C"):
+                            try:
+                                gold_positions.add(int(g[1:]))
+                            except ValueError:
+                                pass
+                        else:
+                            try:
+                                gsplit = str(g).split("::")[-1]
+                                gold_positions.add(int(gsplit))
+                            except ValueError:
+                                pass
+                    if k not in gold_positions:
+                        errors.append(f"{label}[{idx}]: assistant cites [C{k}] not in gold_chunk_ids {sorted(gold_chunk_ids)}")
             # refusal string on unanswerable
             if row.get("sample_type") == "unanswerable":
                 if answer.strip() != contract.abstention_string:
