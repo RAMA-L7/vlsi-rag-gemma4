@@ -55,10 +55,10 @@ class RAGPipeline:
         cited = {
             int(match.group(1)) for match in _CITATION_RE.finditer(answer)
         }
-        citations = sorted(
-            (f"[C{k}]" for k in cited if 1 <= k <= len(self.last_chunks)),
-            key=lambda token: int(token[2:-1]),
+        valid = sorted(
+            k for k in cited if 1 <= k <= len(self.last_chunks)
         )
+        citations = [f"C{k}" for k in valid]
         return {
             "answer": answer,
             "citations": citations,

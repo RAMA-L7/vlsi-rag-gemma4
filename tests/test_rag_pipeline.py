@@ -82,7 +82,7 @@ def test_query_renders_context_and_citations():
     result = pipeline.query("What is setup slack?")
 
     assert result["refused"] is False
-    assert result["citations"] == ["[C1]", "[C2]"]
+    assert result["citations"] == ["C1", "C2"]
     assert "[C1]" in result["answer"]
     assert "[C2]" in result["answer"]
     # Context uses chunk_wrapper format
@@ -118,7 +118,7 @@ def test_query_citations_bounded_by_retrieved_chunks():
     result = pipeline.query("What is X?")
 
     assert result["refused"] is False
-    assert result["citations"] == ["[C1]"]  # [C9] filtered out (only 2 chunks)
+    assert result["citations"] == ["C1"]  # [C9] filtered out (only 2 chunks)
 
 
 def test_query_empty_retrieval():
