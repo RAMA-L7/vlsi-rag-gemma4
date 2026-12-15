@@ -1,87 +1,150 @@
-# VLSI RAG Local Startup Script
-# Starts llama-server (:8080) + uvicorn FastAPI (:8000) for local RAG inference.
+#!/usr/bin/env pwsh
+# =============================================================================
+# scripts/start_local_rag.ps1
+#
+# Local RAG stack launcher for Windows.
+#   Default (no switch): starts llama-server on 127.0.0.1:8080 and uvicorn on
+#     127.0.0.1:8000, polling /health until ready.
+#   -Stop: cleanly stops both processes.
+#
+# Paths are repo-relative; run from the repo root.
+# =============================================================================
 
+[CmdletBinding()]
 param(
     [switch]$Stop
 )
 
-$SCRIPT_DIR = Split-Path -Parent $MyInvocation.MyCommand.Definition
-$ROOT_DIR = Split-Path -Parent $SCRIPT_DIR
-$MODEL_GGUF = Join-Path $ROOT_DIR "models\gemma-4-E4B-it-Q4_K_M.gguf"
-$LORA_GGUF  = Join-Path $ROOT_DIR "models\vlsi-gemma4-e4b-raft-v2-lora-f16.gguf"
-$LLAMA_SERVER = "C:\Users\91846\AppData\Local\Programs\Ollama\lib\ollama\llama-server.exe"
+$ErrorActionPreference = "Stop"
 
-$LLAMA_PID_FILE = Join-Path $SCRIPT_DIR ".llama-server.pid"
-$UVICORN_PID_FILE = Join-Path $SCRIPT_DIR ".uvicorn.pid"
+$RepoRoot = Resolve-Path (Join-Path $PSScriptRoot "..")
+$LlamaExe = "C:\Users\91846\AppData\Local\Programs\Ollama\lib\ollama\llama-server.exe"
+$ModelFile = Join-Path $RepoRoot "models\gemma-4-E4B-it-Q4_K_M.gguf"
+$LoraFile  = Join-Path $RepoRoot "models\vlsi-gemma4-e4b-raft-v2-lora-f16.gguf"
+$UvicornExe = Join-Path $RepoRoot ".venv\Scripts\uvicorn.exe"
+$AppModule = "src.api:app"
 
-function Stop-Processes {
-    foreach ($pidFile in @($LLAMA_PID_FILE, $UVICORN_PID_FILE)) {
-        if (Test-Path $pidFile) {
-            $pid = Get-Content $pidFile
-            try {
-                Stop-Process -Id $pid -Force -ErrorAction SilentlyContinue
-            } catch {}
-            Remove-Item $pidFile -Force -ErrorAction SilentlyContinue
-        }
+$LlamaPort = 8080
+$ApiPort   = 8000
+$HealthUrl = "http://127.0.0.1:$LlamaPort/health"
+
+function Test-PortOpen {
+    param([int]$Port)
+    $socket = New-Object System.Net.Sockets.TcpClient
+    try {
+        $connect = $socket.BeginConnect("127.0.0.1", $Port, $null, $null)
+        $wait = $connect.AsyncWaitHandle.WaitOne(100, $false)
+        if ($socket.Connected -and $wait) { return $true }
+        return $false
+    } catch {
+        return $false
+    } finally {
+        $socket.Close()
     }
-    # Also kill any lingering uvicorn/llama-server on our ports
-    Get-Process -Name "uvicorn" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-    Get-Process -Name "llama-server" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 }
 
+function Start-LlamaServer {
+    if (Test-PortOpen -Port $LlamaPort) {
+        Write-Host "llama-server already listening on 127.0.0.1:$LlamaPort" -ForegroundColor Green
+        return
+    }
+
+    if (-not (Test-Path $LlamaExe)) {
+        Write-Error "llama-server.exe not found at $LlamaExe"
+    }
+    if (-not (Test-Path $ModelFile)) {
+        Write-Error "model file not found at $ModelFile"
+    }
+
+    $loraArg = ""
+    if (Test-Path $LoraFile) {
+        $loraArg = "--lora `"$LoraFile`""
+    }
+
+    Write-Host "Starting llama-server on 127.0.0.1:$LlamaPort ..." -ForegroundColor Cyan
+    Start-Process -FilePath $LlamaExe -ArgumentList @(
+        "-m", "`"$ModelFile`"",
+        "-c", "4096",
+        "--host", "127.0.0.1",
+        "--port", $LlamaPort,
+        "-np", "1",
+        "--reasoning", "off"
+    ) + @($loraArg) -WindowStyle Hidden
+
+    $timeout = [DateTime]::Now.AddSeconds(120)
+    while ([DateTime]::Now -lt $timeout) {
+        Start-Sleep -Seconds 2
+        try {
+            $resp = Invoke-WebRequest -Uri $HealthUrl -Method GET -TimeoutSec 3 -ErrorAction Stop
+            if ($resp.StatusCode -eq 200) {
+                Write-Host "llama-server ready on 127.0.0.1:$LlamaPort" -ForegroundColor Green
+                return
+            }
+        } catch {
+            # Server still starting; keep polling
+        }
+    }
+    Write-Error "llama-server did not become healthy at $HealthUrl within 120 seconds"
+}
+
+function Start-Uvicorn {
+    if (Test-PortOpen -Port $ApiPort) {
+        Write-Host "uvicorn already listening on 127.0.0.1:$ApiPort" -ForegroundColor Green
+        return
+    }
+
+    if (-not (Test-Path $UvicornExe)) {
+        Write-Error "uvicorn.exe not found at $UvicornExe"
+    }
+
+    Write-Host "Starting uvicorn on 127.0.0.1:$ApiPort ..." -ForegroundColor Cyan
+    Start-Process -FilePath $UvicornExe -ArgumentList @(
+        $AppModule,
+        "--host", "127.0.0.1",
+        "--port", $ApiPort
+    ) -WindowStyle Hidden -WorkingDirectory $RepoRoot
+
+    Start-Sleep -Seconds 3
+    Write-Host "uvicorn started on 127.0.0.1:$ApiPort" -ForegroundColor Green
+}
+
+function Stop-Processes {
+    $stopped = $false
+    foreach ($procName in @("uvicorn", "llama-server")) {
+        $procs = Get-Process -Name $procName -ErrorAction SilentlyContinue
+        foreach ($p in $procs) {
+            try {
+                Write-Host "Stopping $procName (PID $($p.Id)) ..." -ForegroundColor Yellow
+                $p.CloseMainWindow() | Out-Null
+                Start-Sleep -Seconds 2
+                if (-not $p.HasExited) {
+                    $p.Kill()
+                }
+                $stopped = $true
+            } catch {
+                Write-Warning "Could not stop $procName (PID $($p.Id)): $_"
+            }
+        }
+    }
+    if ($stopped) {
+        Write-Host "Local RAG stack stopped." -ForegroundColor Green
+    } else {
+        Write-Host "No matching processes found to stop." -ForegroundColor Gray
+    }
+}
+
+# =============================================================================
+# Entry point
+# =============================================================================
 if ($Stop) {
-    Write-Host "Stopping llama-server and uvicorn..."
     Stop-Processes
-    Write-Host "Stopped."
     exit 0
 }
 
-Write-Host "Starting VLSI RAG local stack..."
+Start-LlamaServer
+Start-Uvicorn
 
-# Start llama-server
-Write-Host "Starting llama-server on 127.0.0.1:8080..."
-$llamaProc = Start-Process -FilePath $LLAMA_SERVER `
-    -ArgumentList "-m $MODEL_GGUF --lora $LORA_GGUF -c 4096 --host 127.0.0.1 --port 8080 -np 1 --reasoning off" `
-    -WindowStyle Minimized -PassThru
-$llamaProc.Id | Out-File $LLAMA_PID_FILE
-
-# Wait for llama-server health
-Write-Host "Waiting for llama-server to be ready..."
-for ($i = 0; $i -lt 60; $i++) {
-    try {
-        $resp = Invoke-RestMethod -Uri "http://127.0.0.1:8080/health" -TimeoutSec 2
-        if ($resp.status -eq "ok") {
-            Write-Host "llama-server ready."
-            break
-        }
-    } catch {}
-    Start-Sleep -Seconds 1
-}
-
-# Start uvicorn
-Write-Host "Starting FastAPI uvicorn on 127.0.0.1:8000..."
-$uvicornProc = Start-Process -FilePath (Join-Path $ROOT_DIR ".venv\Scripts\uvicorn.exe") `
-    -ArgumentList "src.api:app --host 127.0.0.1 --port 8000" `
-    -WorkingDirectory $ROOT_DIR `
-    -WindowStyle Minimized -PassThru
-$uvicornProc.Id | Out-File $UVICORN_PID_FILE
-
-# Wait for FastAPI health
-Write-Host "Waiting for FastAPI to be ready..."
-for ($i = 0; $i -lt 30; $i++) {
-    try {
-        $resp = Invoke-RestMethod -Uri "http://127.0.0.1:8000/health" -TimeoutSec 2
-        if ($resp.status -eq "ok") {
-            Write-Host "FastAPI ready."
-            break
-        }
-    } catch {}
-    Start-Sleep -Seconds 1
-}
-
-Write-Host ""
-Write-Host "VLSI RAG local stack is running:"
-Write-Host "  LLM (llama-server): http://127.0.0.1:8080"
-Write-Host "  API (uvicorn):      http://127.0.0.1:8000"
-Write-Host ""
-Write-Host "To stop:  .\scripts\start_local_rag.ps1 -Stop"
+Write-Host "`nLocal RAG stack is up:" -ForegroundColor Green
+Write-Host "  llama-server : http://127.0.0.1:$LlamaPort/health" -ForegroundColor Gray
+Write-Host "  FastAPI API  : http://127.0.0.1:$ApiPort/docs"   -ForegroundColor Gray
+Write-Host "`nTo stop:  .\scripts\start_local_rag.ps1 -Stop" -ForegroundColor Gray
