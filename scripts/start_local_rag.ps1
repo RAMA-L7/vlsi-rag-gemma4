@@ -20,7 +20,7 @@ $ErrorActionPreference = "Stop"
 $RepoRoot = Resolve-Path (Join-Path $PSScriptRoot "..")
 $LlamaExe = "C:\Users\91846\AppData\Local\Programs\Ollama\lib\ollama\llama-server.exe"
 $ModelFile = Join-Path $RepoRoot "models\gemma-4-E4B-it-Q4_K_M.gguf"
-$LoraFile  = Join-Path $RepoRoot "models\vlsi-gemma4-e4b-raft-v2-lora-f16.gguf"
+$LoraFile  = Join-Path $RepoRoot "models\vlsi-gemma4-e4b-raft-v4-lora-f16.gguf"
 $UvicornExe = Join-Path $RepoRoot ".venv\Scripts\uvicorn.exe"
 $AppModule = "src.api:app"
 
@@ -56,20 +56,21 @@ function Start-LlamaServer {
         Write-Error "model file not found at $ModelFile"
     }
 
-    $loraArg = ""
-    if (Test-Path $LoraFile) {
-        $loraArg = "--lora `"$LoraFile`""
+    if (-not (Test-Path $LoraFile)) {
+        Write-Error "LoRA file not found at $LoraFile"
     }
 
     Write-Host "Starting llama-server on 127.0.0.1:$LlamaPort ..." -ForegroundColor Cyan
     Start-Process -FilePath $LlamaExe -ArgumentList @(
         "-m", "`"$ModelFile`"",
+        "--lora", "`"$LoraFile`"",
         "-c", "4096",
         "--host", "127.0.0.1",
         "--port", $LlamaPort,
         "-np", "1",
-        "--reasoning", "off"
-    ) + @($loraArg) -WindowStyle Hidden
+        "--reasoning", "off",
+        "--no-repack"
+    ) -WindowStyle Hidden
 
     $timeout = [DateTime]::Now.AddSeconds(120)
     while ([DateTime]::Now -lt $timeout) {
