@@ -1,8 +1,21 @@
-# VLSI RAG Chatbot with Gemma 4 E4B (Base $\rightarrow$ RAFT Fine-Tuned)
+# VLSI RAG Chatbot with Gemma 4 E4B (Base → RAFT Fine-Tuned)
 
-**Project Name:** VLSI RAG Chatbot with Gemma 4 E4B (Base $\rightarrow$ RAFT Fine-Tuned)  
-**Cost Target:** 100% Free & Open-Source (Local CPU app + Free Kaggle/Colab T4 GPU for training)  
-**Primary Goal:** Build a reliable, verifiable VLSI Retrieval-Augmented Generation (RAG) chatbot from scratch using **Base `gemma-4-E4B-it`** first to establish a clean baseline, then fine-tune it via **4-bit QLoRA RAFT** on Kaggle T4 and swap it in via a single `.env` change to prove measurable improvements in citation accuracy and hallucination resistance.
+> **A 100% free, open-source VLSI Retrieval-Augmented Generation (RAG) chatbot** built from scratch on Base `gemma-4-E4B-it`, then fine-tuned via 4-bit QLoRA RAFT on Kaggle T4. No paid APIs, no Docker, no PyTorch locally — local CPU serving with `llama-server` + FastAPI + Streamlit.
+
+**Tags:** `vlsicad` `rag` `gemma-4` `unsloth` `qlora` `raft` `llama-server` `fastapi` `streamlit` `qdrant` `flashrank` `fastembed` `kaggle` `t4-gpu` `citations` `hallucination-resistance` `vlsi-design` `eda`
+
+---
+
+## About
+
+**VLSI RAG Chatbot with Gemma 4 E4B** is an end-to-end retrieval-augmented generation system purpose-built for VLSI/EDA domain knowledge. It ingests VLSI design documents (PDF, Markdown, Verilog, SDC), chunks them intelligently, retrieves relevant passages via hybrid dense+BM25 search with FlashRank reranking, and generates grounded answers with inline `[Ck]` citations.
+
+The project follows a **Base → RAFT Fine-Tuned** progression:
+
+1. **Base `gemma-4-E4B-it-Q4_K_M`** — establishes a clean citation baseline on the frozen golden eval set
+2. **RAFT v4 Fine-Tune** — 4-bit QLoRA on Kaggle T4 trained on 250 contrastive rows (200 baseline + 50 hard same-document distractors), exported as `vlsi-gemma4-e4b-raft-v4-lora-f16.gguf` (69.8 MB)
+
+**Key results (40-row golden eval set):** Gold citation precision `0.9231` (+0.0342 over RAFT v2), recall `0.8929` (+0.0357 over RAFT v2), refusal accuracy `1.0`, uncited answer rate `0.0`.
 
 ---
 
@@ -10,40 +23,36 @@
 
 ```text
 vlsi-rag-gemma4/
-├── PROJECT_SPEC.md               # Master project specification (Phase 1-4 roadmap)
 ├── .env.example                  # LLM_BASE_URL, LLM_API_KEY, LLM_MODEL, ENABLE_THINKING
-├── .gitignore                    # Artifact hygiene (.env, .venv/, storage/, outputs/, models/, training/*_real*, eval/*_real*, *.gguf, etc.)
-├── requirements.txt              # Local CPU RAG dependencies ONLY (no PyTorch/transformers/Unsloth)
+├── .gitignore                    # Artifact hygiene
 ├── README.md                     # This file
 ├── configs/
-│   └── prompt_contract.yaml      # Single source of truth for prompts, chunk tags & refusal string
+│   └── prompt_contract.yaml      # System prompt, chunk tags, abstention string
 ├── data/
-│   ├── raw_docs/                 # User drops real VLSI PDFs/.md/.v/.sdc here (git-ignored)
-│   └── sample_docs/              # 2 tiny synthetic VLSI .md files for automated offline tests
-├── storage/                      # Local Qdrant DB + BM25 index (git-ignored)
-├── outputs/                      # Training/export artifacts (git-ignored)
-├── models/                       # Local GGUF model files (git-ignored)
+│   ├── raw_docs/                 # Drop real VLSI PDFs/.md/.v/.sdc here (git-ignored)
+│   └── sample_docs/              # Synthetic VLSI docs for offline tests
+├── models/                       # Local GGUF models (git-ignored)
+├── outputs/                      # Training artifacts (git-ignored)
 ├── scripts/
-│   └── start_local_rag.ps1       # Starts/stops llama-server (--no-repack) + FastAPI uvicorn
+│   └── start_local_rag.ps1       # llama-server + FastAPI launcher (PowerShell)
 ├── src/
-│   ├── config.py                 # Pydantic settings loader (.env + prompt_contract.yaml)
-│   ├── ingest.py                 # PyMuPDF4LLM + section-aware chunker -> Qdrant + BM25
-│   ├── retriever.py              # Hybrid dense+BM25 RRF -> FlashRank top-4 reranker
-│   ├── llm_client.py             # OpenAI SDK wrapper pointing to LLM_BASE_URL (temp=0.2)
-│   ├── rag_pipeline.py           # Context builder -> LLM call -> citation/refusal post-check
+│   ├── config.py                 # Pydantic settings loader (.env + contract yaml)
+│   ├── ingest.py                 # PyMuPDF4LLM chunker → Qdrant + BM25
+│   ├── retriever.py              # Hybrid dense+BM25 RRF → FlashRank top-4
+│   ├── llm_client.py             # OpenAI-compatible LLM client wrapper
+│   ├── rag_pipeline.py           # Context builder → LLM → citation/refusal post-check
 │   ├── api.py                    # FastAPI app (/health, /ingest, /query)
-│   └── ui.py                     # Streamlit chat UI with inline citations & source cards
+│   └── ui.py                     # Streamlit chat UI with citations & source cards
 ├── eval/
-│   ├── golden_eval.jsonl         # 60-100 frozen VLSI test queries (40-60 answerable, 20-40 unanswerable)
-│   ├── eval/run_eval.py          # Replays exact saved chunks against active LLM; outputs scorecard
-│   └── eval/golden_eval_real.jsonl # 40-row frozen golden evaluation set (gitignored)
+│   ├── run_eval.py               # Offline-safe eval harness (--rescore, --compare)
+│   └── golden_eval_real.jsonl    # 40-row frozen golden eval (gitignored)
 ├── training/
-│   ├── build_raft_dataset.py     # Mines real retriever distractors; enforces 65/15/20 RAFT split
-│   ├── validate_dataset.py       # Checks schema, valid [Ck] cites, refusal string, zero doc leaks
-│   ├── train_gemma4_e4b_kaggle.py# Plain Python Unsloth 4-bit QLoRA + train_on_responses_only
-│   ├── export_gguf_kaggle.py     # 16-bit merge + Q4_K_M GGUF export to Hugging Face Hub
-│   ├── kernel-metadata.json      # Kaggle CLI script metadata (T4 GPU + Internet enabled)
-│   └── raft_train_v4_real.jsonl  # 250 merged training rows (200 v2 + 50 v4 hard rows, gitignored)
+│   ├── generate_seed_qa_v4.py    # Hard same-doc distractor generator (250 rows)
+│   ├── validate_dataset.py       # Schema/citation/refusal/leak validator
+│   ├── train_gemma4_e4b_kaggle.py# Unsloth 4-bit QLoRA for Kaggle T4
+│   ├── export_gguf_kaggle.py     # 16-bit merge → Q4_K_M GGUF export
+│   ├── kernel-metadata.json      # Kaggle kernel metadata (T4 GPU)
+│   └── dataset-metadata.json     # Kaggle dataset metadata (CC0-1.0)
 └── tests/
     ├── test_ingest_and_chunk.py
     ├── test_retriever_hybrid.py
@@ -62,63 +71,75 @@ vlsi-rag-gemma4/
 
 ## System Architecture
 
-```text
-+-------------------------------------------------------------------+
-|                        Client / Caller                            |
-+---------------------------------+---------------------------------+
-|                                 | HTTP POST /query                  |
-|                                 v                                 |
-+-------------------------------------------------------------------+
-|                    FastAPI service (src/api.py)                   |
-|  +------------------------+     +------------------------------+  |
-|  |  Hybrid Retriever      | --> | RAG pipeline (src/rag_pipeline)|  |
-|  |  Dense + BM25 RRF +    |     | Context builder -> LLM call  |  |
-|  |  FlashRank rerank      |     | -> citation/refusal post-check |  |
-|  +------------------------+     +------------------------------+  |
-+---------------------------------|---------------------------------+
-                                  | HTTP /v1/chat/completions
-                                  v
-+-------------------------------------------------------------------+
-|              llama-server.exe (127.0.0.1:8080, --no-repack)       |
-|  Base model: gemma-4-E4B-it-Q4_K_M.gguf (4.7 GB)                |
-|  LoRA adapter: vlsi-gemma4-e4b-raft-v4-lora-f16.gguf (69.8 MB)   |
-+-------------------------------------------------------------------+
+The diagram below shows the full data flow from user query through retrieval, LLM generation, and citation-verified answer:
+
+```mermaid
+flowchart TD
+    %% User Layer
+    U[👤 User] --> UI[Streamlit UI<br/>src/ui.py]
+    UI --> API[FastAPI<br/>src/api.py]
+
+    %% API Layer
+    API --> INGEST[POST /ingest<br/>Document Ingestion]
+    API --> QUERY[POST /query<br/>RAG Query]
+
+    %% Ingestion Path
+    INGEST --> SRC[Source Documents<br/>data/raw_docs/]
+    SRC --> ING[PyMuPDF4LLM Parser<br/>src/ingest.py]
+    ING --> CHK[Section-Aware Chunking]
+    CHK --> VEC[Qdrant Vector DB<br/>storage/qdrant_db/]
+    CHK --> BM25[BM25 Index<br/>storage/bm25.pkl]
+
+    %% Query Path
+    QUERY --> RET[Hybrid Retriever<br/>src/retriever.py]
+    RET --> DENSE[Dense Search<br/>FastEmbed bge-small-en-v1.5]
+    RET --> SPARSE[Sparse Search<br/>rank-bm25 BM25Okapi]
+    DENSE --> RRF[RRF Fusion<br/>rrf_k=60, top-15]
+    SPARSE --> RRF
+    RRF --> RANK[FlashRank Reranker<br/>ms-marco-MiniLM-L-12-v2]
+    RANK --> TOP4[Top-4 Chunks]
+
+    %% LLM Path
+    TOP4 --> PIPE[RAG Pipeline<br/>src/rag_pipeline.py]
+    PIPE --> CTX[Context Builder<br/>[Ck] chunk tags]
+    CTX --> LLM[LLM Client<br/>src/llm_client.py]
+    LLM --> |HTTP /v1/chat/completions| SERVER[llama-server<br/>127.0.0.1:8080]
+    SERVER --> |gemma-4-E4B-it-Q4_K_M.gguf| BASE[Base Model]
+    SERVER --> |vlsi-gemma4-e4b-raft-v4-lora-f16.gguf| LORA[RAFT v4 LoRA Adapter]
+    BASE -.-> |merged at serve time| LORA
+
+    %% Response Path
+    LLM --> POST[Citation/Refusal Post-Check]
+    POST --> ANS[Answer + [Ck] Citations<br/>Refusal: exact abstention string]
+    ANS --> UI
+
+    %% Styling
+    classDef default fill:#f9f9f9,stroke:#333,stroke-width:2px
+    classDef api fill:#e1f5fe,stroke:#01579b,stroke-width:2px
+    classDef retriever fill:#e8f5e9,stroke:#2e7d32,stroke-width:2px
+    classDef llm fill:#fff3e0,stroke:#ef6c00,stroke-width:2px
+    classDef server fill:#f3e5f5,stroke:#7b1fa2,stroke-width:2px
+    class API,INGEST,QUERY api
+    class RET,RRF,RANK,TOP4 retriever
+    class PIPE,CTX,LLM,POST,ANS llm
+    class SERVER,BASE,LORA server
 ```
 
----
+### Component Detail
 
-## How the Model Is Trained (RAFT v4)
-
-### 1. Dataset Build (`training/generate_seed_qa_v4.py`)
-
-* Starts from the 200-row Base RAG training set (`training/raft_train_real.jsonl`) and adds **50 hard same-document distractor rows** -> **250 total training rows**.
-* Positive rate: **75% answerable / 25% unanswerable** (no additional refusal rows, so refusal accuracy stays clean at `1.0`).
-* Rotates oracle chunk positions across `[C1]`–`[C4]` to prevent position bias.
-* Distractors come from the same document (top-k BM25/hybrid search) to force citation discrimination on near-duplicate spans.
-* Exports `training/raft_train_v4_real.jsonl` (250 rows), `training/raft_val_real.jsonl` (27 rows).
-
-### 2. Dataset Validation (`training/validate_dataset.py`)
-
-* Checks schema: 3-message chat rows (`system` / `user` / `assistant`).
-* Checks 100% cited `[Ck]` tokens exist in user prompt (`1 <= k <= n`).
-* Checks exact abstention string on unanswerable rows.
-* Checks zero `doc_id` overlap across train/val/`eval/golden_eval_real.jsonl`.
-* Checks token-length ceiling (`< 2000` chars for user prompt).
-* **`pytest -q` passes 103 tests, 1 skipped.**
-
-### 3. Fine-Tuning (`training/train_gemma4_e4b_kaggle.py`) - Runs on Kaggle T4 GPU
-
-* `unsloth/gemma-4-E4B-it`, `load_in_4bit=True`, `finetune_vision_layers=False`.
-* `r=16`, `lora_alpha=16`, `fp16=not bf16`, `max_grad_norm=0.3`, `optim="adamw_8bit"`, `lr=1e-4`.
-* `get_chat_template(tokenizer, chat_template="gemma-4")` — **NEVER `"llama-3"`**.
-* `train_on_responses_only` with Gemma 4 `<|turn>user\n` / `<|turn>model\n` markers.
-* CLI flags: `--smoke-test` (15 steps), `--full-run` (2 epochs), `--export-lora-gguf` (Q4_K_M GGUF), `--hf-repo-id`.
-
-### 4. GGUF Export & Local Serving
-
-* `training/export_gguf_kaggle.py` merges LoRA adapter into 16-bit weights + exports `Q4_K_M` GGUF (`vlsi-gemma4-e4b-raft-v4-lora-f16.gguf`, **69.8 MB**, **516 tensors**).
-* Served locally via `llama-server` with `--no-repack` to avoid allocating an extra **~2.3 GB** CPU_REPACK buffer on a 16 GB RAM machine.
-* `scripts/start_local_rag.ps1` starts `llama-server` + `uvicorn src.api:app`.
+| Component | Technology | Purpose |
+|-----------|-----------|---------|
+| **UI** | Streamlit | Chat interface with inline citations and source cards |
+| **API** | FastAPI | REST endpoints: `/health`, `/ingest`, `/query` |
+| **Ingestion** | PyMuPDF4LLM | PDF/Markdown/Verilog/SDC parsing + section-aware chunking |
+| **Vector Store** | Qdrant (local disk) | Dense vector similarity search |
+| **Sparse Search** | rank-bm25 | BM25 keyword search |
+| **Fusion** | RRF (Reciprocal Rank Fusion) | `rrf_k=60`, hybrid limit 15 |
+| **Reranking** | FlashRank | `ms-marco-MiniLM-L-12-v2`, top-4 rerank |
+| **Embeddings** | FastEmbed | `BAAI/bge-small-en-v1.5` ONNX |
+| **LLM Server** | llama-server | GGUF inference with `--no-repack` for 16 GB RAM |
+| **Base Model** | `gemma-4-E4B-it-Q4_K_M` | 4.7 GB GGUF, temperature 0.2 |
+| **LoRA Adapter** | `vlsi-gemma4-e4b-raft-v4-lora-f16` | 69.8 MB, 516 tensors |
 
 ---
 
@@ -185,7 +206,7 @@ print(c.post('/query', json={'question': 'How is setup slack calculated?'}).json
 **40-row golden eval set (`eval/golden_eval_real.jsonl`): 28 answerable, 12 unanswerable**
 
 | Metric | Base E4B | RAFT v2 | RAFT v4 | Δ (v2→v4) |
-|--------|----------|---------|-------|
+|--------|----------|---------|---------|-----------|
 | Rows | 40 | 40 | 40 | — |
 | Answerable | 28 | 28 | 28 | — |
 | Unanswerable | 12 | 12 | 12 | — |
@@ -206,34 +227,36 @@ print(c.post('/query', json={'question': 'How is setup slack calculated?'}).json
 | `row14_d77790331e00` | [C1] | [C1] | [C1] | No change |
 | `row11_b88334c3799f` | [C1] | [C2] | [C1] | ✅ |
 
-### Regressions (RAFT v4 vs Base E4B, tracked for v5)
+### Regressions (tracked for v5)
 
 | Row ID | Gold | v2 | v4 | Issue |
 |--------|------|----|----|-------|
 | `de2dc0e88ddd` | [C4] | [C1] | refused | New false refusal |
 | `ea930c897306` | [C2] | [C2] | uncited | New uncited answer |
 
-These two regressions are tracked for RAFT v5; they do not negate the overall gains in citation precision/recall.
+These two regressions do not negate the overall gains in citation precision/recall.
 
 ---
 
-## Kaggle T4 Fine-Tuning
+## Kaggle T4 Fine-Tuning (RAFT v4)
 
-### Push Training Script
-
-```powershell
-kaggle kernels push -p training
-```
-
-The script (`training/train_gemma4_e4b_kaggle.py`) uses unsloth 4-bit QLoRA (`r=16`, `lora_alpha=16`, `load_in_4bit=True`, `finetune_vision_layers=False`, `train_on_responses_only` with Gemma 4 `<|turn>` markers). `--smoke-test` runs 15 steps; `--full-run` runs 2 epochs; `--export-lora-gguf` converts the adapter to GGUF.
-
-### Kaggle CLI Push Command
+### Training Pipeline
 
 ```powershell
 kaggle kernels push -p training
 ```
 
-The script pushes `training/train_gemma4_e4b_kaggle.py` + `training/kernel-metadata.json` to Kaggle, trains on T4 GPU, exports `Q4_K_M` GGUF.
+The script (`training/train_gemma4_e4b_kaggle.py`) uses unsloth 4-bit QLoRA:
+
+- `unsloth/gemma-4-E4B-it`, `load_in_4bit=True`, `finetune_vision_layers=False`
+- `r=16`, `lora_alpha=16`, `fp16=not bf16`, `max_grad_norm=0.3`, `optim="adamw_8bit"`, `lr=1e-4`
+- `get_chat_template(tokenizer, chat_template="gemma-4")` — **NEVER `"llama-3"`**
+- `train_on_responses_only` with Gemma 4 `<|turn>user\n` / `<|turn>model\n` markers
+- CLI flags: `--smoke-test` (15 steps), `--full-run` (2 epochs), `--export-lora-gguf` (Q4_K_M GGUF)
+
+### GGUF Export & Local Serving
+
+`training/export_gguf_kaggle.py` merges the LoRA adapter into 16-bit weights and exports `Q4_K_M` GGUF (`vlsi-gemma4-e4b-raft-v4-lora-f16.gguf`, **69.8 MB**, **516 tensors**). Served locally via `llama-server` with `--no-repack` to avoid allocating an extra ~2.3 GB CPU_REPACK buffer on a 16 GB RAM machine.
 
 ---
 
@@ -262,8 +285,8 @@ Verification:
 
 ```powershell
 git tag -l                # Shows: v1.0.0
-git log -1 --oneline      # Shows: chore(release): finalize RAFT v4 eval + start script
-git status -s             # Clean (only untracked eval/*_real* gitignored artifacts)
+git log -1 --oneline      # Shows latest commit
+git status -s             # Clean
 ```
 
 ---
