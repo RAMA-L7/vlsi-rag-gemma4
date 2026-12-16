@@ -76,53 +76,42 @@ The diagram below shows the full data flow from user query through retrieval, LL
 ```mermaid
 flowchart TD
     %% User Layer
-    U[👤 User] --> UI[Streamlit UI<br/>src/ui.py]
-    UI --> API[FastAPI<br/>src/api.py]
+    U["👤 User"] --> UI["Streamlit UI<br/>src/ui.py"]
+    UI --> API["FastAPI<br/>src/api.py"]
 
     %% API Layer
-    API --> INGEST[POST /ingest<br/>Document Ingestion]
-    API --> QUERY[POST /query<br/>RAG Query]
+    API --> INGEST["POST /ingest<br/>Document Ingestion"]
+    API --> QUERY["POST /query<br/>RAG Query"]
 
     %% Ingestion Path
-    INGEST --> SRC[Source Documents<br/>data/raw_docs/]
-    SRC --> ING[PyMuPDF4LLM Parser<br/>src/ingest.py]
-    ING --> CHK[Section-Aware Chunking]
-    CHK --> VEC[Qdrant Vector DB<br/>storage/qdrant_db/]
-    CHK --> BM25[BM25 Index<br/>storage/bm25.pkl]
+    INGEST --> SRC["Source Documents<br/>data/raw_docs/"]
+    SRC --> ING["PyMuPDF4LLM Parser<br/>src/ingest.py"]
+    ING --> CHK["Section-Aware Chunking"]
+    CHK --> VEC["Qdrant Vector DB<br/>storage/qdrant_db/"]
+    CHK --> BM25["BM25 Index<br/>storage/bm25.pkl"]
 
     %% Query Path
-    QUERY --> RET[Hybrid Retriever<br/>src/retriever.py]
-    RET --> DENSE[Dense Search<br/>FastEmbed bge-small-en-v1.5]
-    RET --> SPARSE[Sparse Search<br/>rank-bm25 BM25Okapi]
-    DENSE --> RRF[RRF Fusion<br/>rrf_k=60, top-15]
+    QUERY --> RET["Hybrid Retriever<br/>src/retriever.py"]
+    RET --> DENSE["Dense Search<br/>FastEmbed bge-small-en-v1.5"]
+    RET --> SPARSE["Sparse Search<br/>rank-bm25 BM25Okapi"]
+    DENSE --> RRF["RRF Fusion<br/>rrf_k=60, top-15"]
     SPARSE --> RRF
-    RRF --> RANK[FlashRank Reranker<br/>ms-marco-MiniLM-L-12-v2]
-    RANK --> TOP4[Top-4 Chunks]
+    RRF --> RANK["FlashRank Reranker<br/>ms-marco-MiniLM-L-12-v2"]
+    RANK --> TOP4["Top-4 Chunks"]
 
     %% LLM Path
-    TOP4 --> PIPE[RAG Pipeline<br/>src/rag_pipeline.py]
-    PIPE --> CTX[Context Builder<br/>[Ck] chunk tags]
-    CTX --> LLM[LLM Client<br/>src/llm_client.py]
-    LLM --> |HTTP /v1/chat/completions| SERVER[llama-server<br/>127.0.0.1:8080]
-    SERVER --> |gemma-4-E4B-it-Q4_K_M.gguf| BASE[Base Model]
-    SERVER --> |vlsi-gemma4-e4b-raft-v4-lora-f16.gguf| LORA[RAFT v4 LoRA Adapter]
-    BASE -.-> |merged at serve time| LORA
+    TOP4 --> PIPE["RAG Pipeline<br/>src/rag_pipeline.py"]
+    PIPE --> CTX["Context Builder<br/>Ck chunk tags"]
+    CTX --> LLM["LLM Client<br/>src/llm_client.py"]
+    LLM --> SERVER["llama-server<br/>127.0.0.1:8080"]
+    SERVER --> BASE["Base Model<br/>gemma-4-E4B-it-Q4_K_M.gguf"]
+    SERVER --> LORA["RAFT v4 LoRA Adapter<br/>vlsi-gemma4-e4b-raft-v4-lora-f16.gguf"]
+    BASE -.-> LORA
 
     %% Response Path
-    LLM --> POST[Citation/Refusal Post-Check]
-    POST --> ANS[Answer + [Ck] Citations<br/>Refusal: exact abstention string]
+    LLM --> POST["Citation/Refusal Post-Check"]
+    POST --> ANS["Answer + Ck Citations<br/>Refusal: exact abstention string"]
     ANS --> UI
-
-    %% Styling
-    classDef default fill:#f9f9f9,stroke:#333,stroke-width:2px
-    classDef api fill:#e1f5fe,stroke:#01579b,stroke-width:2px
-    classDef retriever fill:#e8f5e9,stroke:#2e7d32,stroke-width:2px
-    classDef llm fill:#fff3e0,stroke:#ef6c00,stroke-width:2px
-    classDef server fill:#f3e5f5,stroke:#7b1fa2,stroke-width:2px
-    class API,INGEST,QUERY api
-    class RET,RRF,RANK,TOP4 retriever
-    class PIPE,CTX,LLM,POST,ANS llm
-    class SERVER,BASE,LORA server
 ```
 
 ### Component Detail
