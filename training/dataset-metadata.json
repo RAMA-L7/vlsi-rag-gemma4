@@ -1,5 +1,5 @@
 {
-  "id": "<KAGGLE_USERNAME>/vlsi-rag-raft-dataset",
+  "id": "ramakrishnaketha/vlsi-rag-raft-dataset",
   "title": "VLSI RAG RAFT Dataset",
   "code_file": "training/build_raft_dataset.py",
   "language": "python",
