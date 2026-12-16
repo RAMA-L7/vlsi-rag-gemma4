@@ -1,5 +1,8 @@
 """Streamlit chat UI for the VLSI RAG application."""
 
+import json
+from datetime import datetime
+
 import streamlit as st
 
 from src.api import get_pipeline
@@ -8,109 +11,138 @@ from src.api import get_pipeline
 PAGE_TITLE = "VLSI RAG Chatbot"
 PAGE_ICON = "🔬"
 
-_CUSTOM_CSS = """
+# ---------------------------------------------------------------------------
+# CSS – light and dark themes with high-contrast readable text
+# ---------------------------------------------------------------------------
+_CSS_TEMPLATE = """
 <style>
 /* Hide Streamlit branding */
 #MainMenu {visibility: hidden;}
 footer {visibility: hidden;}
 header {visibility: hidden;}
 
+/* Theme variables injected via st.session_state["theme"] */
+:root {
+    --bg-color: #ffffff;
+    --surface-color: #f8fafc;
+    --surface-alt: #ffffff;
+    --text-primary: #0f172a;
+    --text-secondary: #475569;
+    --text-muted: #64748b;
+    --border-color: #e2e8f0;
+    --accent-color: #0f172a;
+    --accent-hover: #1e293b;
+    --cite-bg: #dbeafe;
+    --cite-text: #1e40af;
+    --source-bg: #ffffff;
+    --source-text: #334155;
+    --welcome-bg: #f1f5f9;
+    --sidebar-bg: #f8fafc;
+    --chat-user-bg: #eff6ff;
+    --chat-assistant-bg: #f8fafc;
+}
+
+/* Dark theme overrides */
+[data-theme="dark"],
+body.dark-theme,
+.stApp.dark-theme {
+    --bg-color: #0f172a;
+    --surface-color: #1e293b;
+    --surface-alt: #334155;
+    --text-primary: #f8fafc;
+    --text-secondary: #cbd5e1;
+    --text-muted: #94a3b8;
+    --border-color: #334155;
+    --accent-color: #f8fafc;
+    --accent-hover: #e2e8f0;
+    --cite-bg: #1e3a5f;
+    --cite-text: #93c5fd;
+    --source-bg: #1e293b;
+    --source-text: #cbd5e1;
+    --welcome-bg: #1e293b;
+    --sidebar-bg: #1e293b;
+    --chat-user-bg: #1e3a5f;
+    --chat-assistant-bg: #1e293b;
+}
+
+/* Global app background */
+.stApp {
+    background-color: var(--bg-color);
+    color: var(--text-primary);
+}
+
 /* Main container */
 .main .block-container {
     padding-top: 2rem;
     padding-bottom: 2rem;
-    max-width: 900px;
+    max-width: 1000px;
 }
 
 /* App header */
 .app-header {
-    background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+    background: linear-gradient(135deg, var(--accent-color) 0%, var(--accent-hover) 100%);
     color: #ffffff;
-    padding: 1.5rem 2rem;
-    border-radius: 12px;
+    padding: 1.75rem 2rem;
+    border-radius: 14px;
     margin-bottom: 1.5rem;
-    box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+    box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.15);
+    border: 1px solid var(--border-color);
 }
 .app-header h1 {
     margin: 0;
-    font-size: 1.75rem;
-    font-weight: 700;
+    font-size: 1.8rem;
+    font-weight: 800;
     letter-spacing: -0.025em;
 }
 .app-header p {
-    margin: 0.25rem 0 0;
+    margin: 0.35rem 0 0;
     font-size: 0.95rem;
     color: #cbd5e1;
 }
 
-/* Sidebar styling */
-.sidebar .sidebar-content {
-    background: #f8fafc;
-    border-right: 1px solid #e2e8f0;
+/* Sidebar */
+section[data-testid="stSidebar"] {
+    background-color: var(--sidebar-bg);
+    border-right: 1px solid var(--border-color);
+}
+section[data-testid="stSidebar"] .stMarkdown,
+section[data-testid="stSidebar"] .stCaption,
+section[data-testid="stSidebar"] label,
+section[data-testid="stSidebar"] .stSelectbox label,
+section[data-testid="stSidebar"] .stRadio label {
+    color: var(--text-primary) !important;
 }
 
-/* Chat message styling */
-.stChatMessage {
-    padding: 1rem;
-    border-radius: 10px;
-    margin-bottom: 1rem;
-}
-
-/* User message */
-.stChatMessage[data-testid="stChatMessage"] {
-    border: 1px solid #e2e8f0;
-}
-
-/* Assistant message */
-.stChatMessage div[data-testid="stChatMessageContent"] {
-    background: #f8fafc;
-}
-
-/* Source card */
-.source-card {
-    background: #ffffff;
-    border: 1px solid #e2e8f0;
+/* Theme toggle button styling */
+.theme-toggle-btn {
+    background: var(--surface-alt);
+    color: var(--text-primary);
+    border: 1px solid var(--border-color);
     border-radius: 8px;
-    padding: 0.75rem 1rem;
-    margin-bottom: 0.5rem;
+    padding: 0.5rem 1rem;
     font-size: 0.875rem;
-}
-.source-card h5 {
-    margin: 0 0 0.5rem 0;
-    font-size: 0.85rem;
-    color: #0f172a;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-}
-.source-card p {
-    margin: 0;
-    color: #334155;
-    line-height: 1.4;
-}
-.source-card .meta {
-    margin-top: 0.5rem;
-    font-size: 0.75rem;
-    color: #64748b;
-    display: flex;
-    gap: 1rem;
+    cursor: pointer;
+    width: 100%;
+    margin-bottom: 1rem;
 }
 
 /* Metric cards */
 .metric-card {
-    background: #ffffff;
-    border: 1px solid #e2e8f0;
-    border-radius: 8px;
+    background: var(--surface-color);
+    border: 1px solid var(--border-color);
+    border-radius: 10px;
     padding: 1rem;
     text-align: center;
+    margin-bottom: 0.75rem;
 }
 .metric-card .value {
-    font-size: 1.5rem;
+    font-size: 1.6rem;
     font-weight: 700;
-    color: #0f172a;
+    color: var(--text-primary);
 }
 .metric-card .label {
     font-size: 0.75rem;
-    color: #64748b;
+    color: var(--text-muted);
     text-transform: uppercase;
     letter-spacing: 0.05em;
 }
@@ -118,33 +150,144 @@ header {visibility: hidden;}
 /* Divider */
 .divider {
     height: 1px;
-    background: #e2e8f0;
+    background: var(--border-color);
     margin: 1rem 0;
 }
 
 /* Welcome box */
 .welcome-box {
-    background: #f1f5f9;
-    border: 1px solid #e2e8f0;
-    border-radius: 8px;
+    background: var(--welcome-bg);
+    border: 1px solid var(--border-color);
+    border-radius: 10px;
     padding: 1.5rem;
     margin-bottom: 1.5rem;
 }
 .welcome-box h3 {
     margin: 0 0 0.5rem 0;
-    color: #0f172a;
+    color: var(--text-primary);
     font-size: 1.1rem;
 }
 .welcome-box ul {
     margin: 0;
     padding-left: 1.25rem;
-    color: #334155;
+    color: var(--text-secondary);
 }
 .welcome-box li {
     margin-bottom: 0.25rem;
 }
+
+/* Source card */
+.source-card {
+    background: var(--source-bg);
+    border: 1px solid var(--border-color);
+    border-radius: 10px;
+    padding: 0.875rem 1.125rem;
+    margin-bottom: 0.625rem;
+    font-size: 0.875rem;
+}
+.source-card h5 {
+    margin: 0 0 0.5rem 0;
+    font-size: 0.85rem;
+    color: var(--cite-text);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+}
+.source-card p {
+    margin: 0;
+    color: var(--source-text);
+    line-height: 1.5;
+}
+.source-card .meta {
+    margin-top: 0.5rem;
+    font-size: 0.75rem;
+    color: var(--text-muted);
+    display: flex;
+    gap: 1rem;
+}
+
+/* Citation highlight */
+.cite {
+    background: var(--cite-bg);
+    color: var(--cite-text);
+    padding: 0.125rem 0.375rem;
+    border-radius: 4px;
+    font-weight: 700;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 0.85em;
+    border: 1px solid var(--cite-text);
+    opacity: 0.9;
+}
+
+/* Chat messages */
+.stChatMessage {
+    padding: 1rem;
+    border-radius: 10px;
+    margin-bottom: 1rem;
+    border: 1px solid var(--border-color);
+}
+.stChatMessage[data-testid="stChatMessage"] div[data-testid="stChatMessageContent"] {
+    background: transparent;
+}
+
+/* Action buttons */
+.action-row {
+    display: flex;
+    gap: 0.5rem;
+    margin: 1rem 0;
+}
+.export-btn {
+    background: var(--surface-color);
+    color: var(--text-primary);
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    padding: 0.625rem 1rem;
+    font-size: 0.875rem;
+    cursor: pointer;
+    text-decoration: none;
+    display: inline-block;
+}
+.export-btn:hover {
+    background: var(--accent-hover);
+    color: #ffffff;
+}
+
+/* Latency badge */
+.latency-badge {
+    display: inline-block;
+    background: var(--surface-color);
+    color: var(--text-muted);
+    border: 1px solid var(--border-color);
+    border-radius: 4px;
+    padding: 0.125rem 0.5rem;
+    font-size: 0.75rem;
+    font-family: ui-monospace, monospace;
+    margin-left: 0.5rem;
+}
+
+/* Refusal styling */
+.refusal-msg {
+    color: var(--text-muted);
+    font-style: italic;
+    border-left: 3px solid var(--text-muted);
+    padding-left: 1rem;
+    margin: 0.5rem 0;
+}
 </style>
 """
+
+
+def _apply_theme(theme: str) -> None:
+    """Inject theme attribute on the app container."""
+    if theme == "dark":
+        st.markdown(
+            '<script>document.body.classList.add("dark-theme");document.documentElement.setAttribute("data-theme","dark");</script>',
+            unsafe_allow_html=True,
+        )
+    else:
+        st.markdown(
+            '<script>document.body.classList.remove("dark-theme");document.documentElement.removeAttribute("data-theme");</script>',
+            unsafe_allow_html=True,
+        )
 
 
 def _render_header() -> None:
@@ -185,7 +328,27 @@ def _render_sidebar(pipeline) -> None:
         st.markdown("### Model")
         st.caption("Base: gemma-4-E4B-it-Q4_K_M")
         st.caption("Adapter: vlsi-gemma4-e4b-raft-v4-lora-f16")
-        st.caption("Temperature: 0.2 | Top-k: 4")
+        st.caption("Temperature: 0.3 | Top-k: 8")
+        st.caption("Chain-of-thought: enabled")
+        st.caption("Chat memory: enabled")
+
+        st.markdown('<div class="divider"></div>', unsafe_allow_html=True)
+
+        # Theme toggle
+        current_theme = st.session_state.get("theme", "light")
+        new_theme = st.radio(
+            "Theme",
+            options=["light", "dark"],
+            index=0 if current_theme == "light" else 1,
+            horizontal=True,
+            key="theme_radio",
+        )
+        if new_theme != current_theme:
+            st.session_state.theme = new_theme
+            _apply_theme(new_theme)
+            st.rerun()
+
+        _apply_theme(st.session_state.get("theme", "light"))
 
         st.markdown('<div class="divider"></div>', unsafe_allow_html=True)
 
@@ -193,11 +356,28 @@ def _render_sidebar(pipeline) -> None:
         st.markdown(
             "Ask questions about VLSI/EDA topics covered in the ingested "
             "documents — setup/hold timing, SDC constraints, DRC rules, "
-            "CDC, floorplanning, and more."
+            "CDC, floorplanning, physical design, and more."
         )
 
-        if st.button("Clear Chat", use_container_width=True):
+        # Conversation export
+        if st.session_state.get("messages"):
+            export_data = {
+                "exported_at": datetime.now().isoformat(),
+                "messages": st.session_state.messages,
+            }
+            st.download_button(
+                label="📥 Export Conversation",
+                data=json.dumps(export_data, indent=2),
+                file_name=f"vlsi_rag_chat_{datetime.now():%Y%m%d_%H%M%S}.json",
+                mime="application/json",
+                use_container_width=True,
+            )
+
+        st.markdown('<div class="divider"></div>', unsafe_allow_html=True)
+
+        if st.button("🗑️ Clear Chat", use_container_width=True):
             st.session_state.messages = []
+            pipeline.clear_history()
             st.rerun()
 
 
@@ -225,11 +405,16 @@ def main() -> None:
     st.set_page_config(
         page_title=PAGE_TITLE,
         page_icon=PAGE_ICON,
-        layout="centered",
+        layout="wide",
         initial_sidebar_state="expanded",
     )
 
-    st.markdown(_CUSTOM_CSS, unsafe_allow_html=True)
+    # Initialize theme
+    if "theme" not in st.session_state:
+        st.session_state.theme = "light"
+    _apply_theme(st.session_state.theme)
+
+    st.markdown(_CSS_TEMPLATE, unsafe_allow_html=True)
     _render_header()
 
     pipeline = get_pipeline()
@@ -241,10 +426,10 @@ def main() -> None:
             {
                 "role": "assistant",
                 "content": (
-                    "Hello! I'm your VLSI RAG assistant. "
-                    "Ask me about setup/hold timing, SDC constraints, DRC rules, "
-                    "clock domain crossing, floorplanning, or any other VLSI/EDA "
-                    "topic covered in the ingested documents."
+                    "Hello! I'm your VLSI RAG assistant. Ask me about setup/hold "
+                    "timing, SDC constraints, DRC rules, clock domain crossing, "
+                    "floorplanning, physical design, or any other VLSI/EDA topic "
+                    "covered in the ingested documents."
                 ),
             }
         ]
@@ -252,7 +437,7 @@ def main() -> None:
     # Render chat history
     for message in st.session_state.messages:
         with st.chat_message(message["role"]):
-            st.markdown(message["content"])
+            st.markdown(message["content"], unsafe_allow_html=True)
 
     # Chat input
     if prompt := st.chat_input("Ask a VLSI question..."):
@@ -262,13 +447,34 @@ def main() -> None:
 
         with st.chat_message("assistant"):
             result = pipeline.query(prompt)
-            st.markdown(result["answer"])
+            answer = result["answer"]
 
-            if result["citations"] and not pipeline.last_greeting:
+            # Use highlighted answer if available and not refused
+            if result.get("highlighted_answer") and not result["refused"]:
+                display_answer = result["highlighted_answer"]
+            else:
+                display_answer = answer
+
+            if result["refused"]:
+                st.markdown(
+                    f"<div class='refusal-msg'>{answer}</div>",
+                    unsafe_allow_html=True,
+                )
+            else:
+                st.markdown(display_answer, unsafe_allow_html=True)
+
+            # Latency badge
+            if result.get("latency_s"):
+                st.markdown(
+                    f"<span class='latency-badge'>⏱ {result['latency_s']:.2f}s</span>",
+                    unsafe_allow_html=True,
+                )
+
+            if result["citations"] and not pipeline.last_greeting and not result["refused"]:
                 _render_sources(pipeline)
 
         st.session_state.messages.append(
-            {"role": "assistant", "content": result["answer"]}
+            {"role": "assistant", "content": answer}
         )
 
 

@@ -18,8 +18,8 @@ def hybrid_search(
     bm25_index,
     bm25_chunks: list[Chunk],
     query: str,
-    top_k: int = 4,
-    hybrid_limit: int = 15,
+    top_k: int = 8,
+    hybrid_limit: int = 20,
     rrf_k: int = 60,
     reranker=None,
 ) -> list[ChunkWithScore]:

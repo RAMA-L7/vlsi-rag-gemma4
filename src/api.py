@@ -94,10 +94,16 @@ def ingest(body: IngestBody) -> dict:
 
 @app.post("/query")
 def query(body: QueryBody) -> dict:
-    result = get_pipeline().query(body.question)
+    pipeline = get_pipeline()
+    result = pipeline.query(body.question)
+    # Store the turn in chat history for memory (graceful if pipeline lacks it)
+    if hasattr(pipeline, "add_turn"):
+        pipeline.add_turn("user", body.question)
+        pipeline.add_turn("assistant", result["answer"])
     return {
         "answer": result["answer"],
         "citations": result["citations"],
         "refused": result["refused"],
         "latency_s": result.get("latency_s"),
+        "highlighted_answer": result.get("highlighted_answer"),
     }
