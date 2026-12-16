@@ -2,6 +2,7 @@
 
 from fastapi import FastAPI
 from pydantic import BaseModel
+from qdrant_client import QdrantClient
 
 from src.config import load_contract, load_settings
 from src.llm_client import LLMClient
@@ -13,6 +14,15 @@ _settings = load_settings()
 _contract = load_contract()
 _llm: LLMClient | None = None
 _pipeline: RAGPipeline | None = None
+_qdrant_client = None
+
+
+def _get_qdrant() -> QdrantClient:
+    global _qdrant_client
+    if _qdrant_client is None:
+        from qdrant_client import QdrantClient
+        _qdrant_client = QdrantClient(path="storage/qdrant_db")
+    return _qdrant_client
 
 
 def _get_llm() -> LLMClient:
@@ -33,11 +43,10 @@ class QueryBody(BaseModel):
 def _build_pipeline() -> RAGPipeline:
     import pickle
 
-    from qdrant_client import QdrantClient
     from src.ingest import ingest as ingest_fn, load_bm25
     from src.retriever import hybrid_search
 
-    client = QdrantClient(path="storage/qdrant_db")
+    client = _get_qdrant()
     bm25_index, bm25_chunks = load_bm25("storage/bm25.pkl")
 
     def retrieve_fn(query: str, top_k: int):
@@ -84,7 +93,7 @@ def ingest(body: IngestBody) -> dict:
     from fastembed import TextEmbedding
     from src.ingest import ingest as ingest_fn
 
-    client = QdrantClient(path="storage/qdrant_db")
+    client = _get_qdrant()
     embedder = TextEmbedding()
     chunks = ingest_fn(
         body.paths, client=client, embed_fn=lambda texts: list(embedder.embed(texts))
@@ -112,9 +121,7 @@ def query(body: QueryBody) -> dict:
 @app.get("/stats")
 def stats() -> dict:
     """Return document store statistics for the UI sidebar."""
-    from qdrant_client import QdrantClient
-
-    client = QdrantClient(path="storage/qdrant_db")
+    client = _get_qdrant()
     collections = client.get_collections()
     stats = {
         "collections": [],
