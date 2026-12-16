@@ -4,6 +4,7 @@ import json
 from datetime import datetime
 
 import streamlit as st
+import requests
 
 from src.api import get_pipeline
 
@@ -272,6 +273,96 @@ section[data-testid="stSidebar"] .stRadio label {
     padding-left: 1rem;
     margin: 0.5rem 0;
 }
+
+/* Document store stats panel */
+.stats-panel {
+    background: var(--surface-color);
+    border: 1px solid var(--border-color);
+    border-radius: 10px;
+    padding: 1rem;
+    margin-bottom: 1rem;
+    overflow-y: auto;
+    max-height: 300px;
+}
+.stats-panel.hidden {
+    display: none;
+}
+.stats-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 0.75rem;
+}
+.stats-header h4 {
+    margin: 0;
+    color: var(--text-primary);
+    font-size: 1rem;
+}
+.stats-toggle-btn {
+    background: var(--surface-alt);
+    color: var(--text-primary);
+    border: 1px solid var(--border-color);
+    border-radius: 6px;
+    padding: 0.25rem 0.6rem;
+    font-size: 0.75rem;
+    cursor: pointer;
+}
+.stats-toggle-btn:hover {
+    background: var(--accent-hover);
+    color: #ffffff;
+}
+.stat-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 0.375rem 0;
+    border-bottom: 1px solid var(--border-color);
+    font-size: 0.875rem;
+}
+.stat-row:last-child {
+    border-bottom: none;
+}
+.stat-file {
+    color: var(--text-primary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 120px;
+}
+.stat-count {
+    color: var(--text-muted);
+    font-family: ui-monospace, monospace;
+    font-weight: 700;
+}
+.stat-summary {
+    background: var(--surface-alt);
+    border: 1px solid var(--border-color);
+    border-radius: 6px;
+    padding: 0.625rem;
+    margin-bottom: 0.75rem;
+    font-size: 0.875rem;
+}
+.stat-summary .big-number {
+    font-size: 1.5rem;
+    font-weight: 700;
+    color: var(--accent-color);
+    display: block;
+}
+
+/* Scroll animation for stats panel */
+@keyframes slideDown {
+    from {
+        opacity: 0;
+        transform: translateY(-10px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+.stats-panel.show {
+    animation: slideDown 0.4s ease-out forwards;
+}
 </style>
 """
 
@@ -288,6 +379,17 @@ def _apply_theme(theme: str) -> None:
             '<script>document.body.classList.remove("dark-theme");document.documentElement.removeAttribute("data-theme");</script>',
             unsafe_allow_html=True,
         )
+
+
+def _fetch_store_stats() -> dict:
+    """Fetch document store statistics from the FastAPI /stats endpoint."""
+    try:
+        resp = requests.get("http://127.0.0.1:8000/stats", timeout=3)
+        if resp.status_code == 200:
+            return resp.json()
+    except Exception:
+        pass
+    return {"collections": [], "total_chunks": 0, "total_files": 0, "files": {}}
 
 
 def _render_header() -> None:
@@ -359,6 +461,46 @@ def _render_sidebar(pipeline) -> None:
             "CDC, floorplanning, physical design, and more."
         )
 
+        # Document Store Stats Panel
+        stats = _fetch_store_stats()
+        show_stats = st.session_state.get("show_stats", False)
+        stats_btn_label = "📊 Hide Document Store" if show_stats else "📊 Show Document Store"
+        if st.button(stats_btn_label, use_container_width=True, key="stats_toggle"):
+            st.session_state.show_stats = not show_stats
+            show_stats = not show_stats
+
+        if show_stats and stats.get("total_chunks", 0) > 0:
+            st.markdown(
+                f"""
+                <div class="stats-panel show">
+                    <div class="stat-summary">
+                        <span>📁 Documents: <b>{stats.get('total_files', 0)}</b></span>
+                        <span>🧩 Chunks: <b>{stats.get('total_chunks', 0)}</b></span>
+                    </div>
+                    <div style="margin-top: 0.5rem;">
+                """,
+                unsafe_allow_html=True,
+            )
+            files = stats.get("files", {})
+            if files:
+                for src, count in sorted(files.items(), key=lambda x: -x[1]):
+                    display_name = src.split("/")[-1] if "/" in src else src
+                    display_name = display_name.split("\\")[-1] if "\\" in display_name else display_name
+                    st.markdown(
+                        f"""
+                        <div class="stat-row">
+                            <span class="stat-file" title="{src}">{display_name}</span>
+                            <span class="stat-count">{count}</span>
+                        </div>
+                        """,
+                        unsafe_allow_html=True,
+                    )
+            st.markdown("</div>", unsafe_allow_html=True)
+        elif show_stats:
+            st.info("No documents indexed yet. Ingest some PDFs or Markdown files first.")
+
+        st.markdown('<div class="divider"></div>', unsafe_allow_html=True)
+
         # Conversation export
         if st.session_state.get("messages"):
             export_data = {
@@ -412,6 +554,8 @@ def main() -> None:
     # Initialize theme
     if "theme" not in st.session_state:
         st.session_state.theme = "light"
+    if "show_stats" not in st.session_state:
+        st.session_state.show_stats = False
     _apply_theme(st.session_state.theme)
 
     st.markdown(_CSS_TEMPLATE, unsafe_allow_html=True)

@@ -107,3 +107,67 @@ def query(body: QueryBody) -> dict:
         "latency_s": result.get("latency_s"),
         "highlighted_answer": result.get("highlighted_answer"),
     }
+
+
+@app.get("/stats")
+def stats() -> dict:
+    """Return document store statistics for the UI sidebar."""
+    from qdrant_client import QdrantClient
+
+    client = QdrantClient(path="storage/qdrant_db")
+    collections = client.get_collections()
+    stats = {
+        "collections": [],
+        "total_chunks": 0,
+        "total_files": 0,
+        "files": {},
+    }
+    for c in collections.collections:
+        info = client.get_collection(c.name)
+        col_stats = {
+            "name": c.name,
+            "points_count": info.points_count,
+            "vector_size": (
+                info.config.params.vectors.size
+                if info.config.params.vectors
+                else None
+            ),
+            "distance": (
+                info.config.params.vectors.distance.name
+                if info.config.params.vectors
+                else None
+            ),
+        }
+        stats["collections"].append(col_stats)
+        stats["total_chunks"] += info.points_count
+
+        # Scroll through points to get source file breakdown
+        all_points = []
+        offset = None
+        while True:
+            result = client.scroll(
+                collection_name=c.name,
+                limit=200,
+                offset=offset,
+                with_payload=True,
+                with_vectors=False,
+            )
+            points, next_offset = result
+            all_points.extend(points)
+            if next_offset is None:
+                break
+            offset = next_offset
+
+        sources = {}
+        for pt in all_points:
+            payload = pt.payload or {}
+            source = payload.get("source", "unknown")
+            if source not in sources:
+                sources[source] = 0
+            sources[source] += 1
+
+        col_stats["files"] = sources
+        stats["total_files"] = len(sources)
+        stats["files"] = sources
+
+    return stats
