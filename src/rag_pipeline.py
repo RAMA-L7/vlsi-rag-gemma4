@@ -16,6 +16,18 @@ RetrieveFn = Callable[[str, int], list[ChunkWithScore]]
 
 _CITATION_RE = re.compile(r"\[C(\d+)\]")
 
+_GREETING_RE = re.compile(
+    r"^\s*(hi|hello|hey|greetings|good morning|good afternoon|good evening|"
+    r"howdy|yo|hiya|sup|what'?s up|good day)\s*[.!]?\s*$",
+    re.IGNORECASE,
+)
+
+_HELP_RE = re.compile(
+    r"^\s*(who (are you|is this)|what (can you|do you) (do|help with)|"
+    r"what is this|about this (app|bot)|help)\s*[.?]?\s*$",
+    re.IGNORECASE,
+)
+
 
 class RAGPipeline:
     def __init__(
@@ -29,8 +41,29 @@ class RAGPipeline:
         self._contract = contract
         self.last_chunks: list = []
         self.last_latency_s: float | None = None
+        self.last_greeting: bool = False
+
+    def _is_greeting(self, question: str) -> bool:
+        return bool(_GREETING_RE.match(question)) or bool(_HELP_RE.match(question))
 
     def query(self, question: str) -> dict:
+        # Short-circuit simple greetings / help questions without retrieval.
+        if self._is_greeting(question):
+            self.last_chunks = []
+            self.last_greeting = True
+            self.last_latency_s = 0.0
+            return {
+                "answer": (
+                    "Hello! I'm the VLSI RAG assistant. Ask me about setup/hold "
+                    "timing, SDC constraints, DRC rules, clock domain crossing, "
+                    "floorplanning, or any other VLSI/EDA topic covered in the "
+                    "ingested documents."
+                ),
+                "citations": [],
+                "refused": False,
+                "latency_s": 0.0,
+            }
+        self.last_greeting = False
         retrieved = self._retrieve_fn(question, self._contract.top_k)
         self.last_chunks = [item.chunk for item in retrieved]
         formatted = []
