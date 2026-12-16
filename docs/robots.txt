@@ -1,0 +1,25 @@
+# AI & search discovery allowlist for the VLSI RAG Chatbot project.
+# All crawlers below are explicitly allowed; no content is restricted.
+
+User-agent: OAI-SearchBot
+Allow: /
+
+User-agent: GPTBot
+Allow: /
+
+User-agent: PerplexityBot
+Allow: /
+
+User-agent: ClaudeBot
+Allow: /
+
+User-agent: Googlebot
+Allow: /
+
+User-agent: Google-Extended
+Allow: /
+
+User-agent: *
+Allow: /
+
+Sitemap: https://raw.githubusercontent.com/RAMA-L7/vlsi-rag-gemma4/master/docs/sitemap.xml

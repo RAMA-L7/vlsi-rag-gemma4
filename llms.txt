@@ -1,0 +1,35 @@
+# VLSI RAG Chatbot with Gemma 4 E4B
+
+> 100% free, open-source VLSI/EDA Retrieval-Augmented Generation chatbot built on gemma-4-E4B-it (RAFT v4 QLoRA fine-tune), served locally with llama-server + FastAPI + Streamlit. Hybrid Qdrant dense + BM25 retrieval, FlashRank reranking, and grounded answers with inline [Ck] citations. No paid APIs, no Docker, no PyTorch required locally.
+
+Key results on the 40-row golden eval set: gold citation precision 0.9231, recall 0.8929, refusal accuracy 1.0, uncited answer rate 0.0.
+
+## Docs
+
+- [README](https://github.com/RAMA-L7/vlsi-rag-gemma4/blob/master/README.md): overview, architecture diagram, evaluation results, quick start
+- [UI screenshot](https://github.com/RAMA-L7/vlsi-rag-gemma4/blob/master/docs/screenshot.jpg): Streamlit chat UI with citations, source cards and the document store
+- [Prompt contract](https://github.com/RAMA-L7/vlsi-rag-gemma4/blob/master/configs/prompt_contract.yaml): system prompt, chunk tags, abstention string, memory window
+- [LLM dossier](https://github.com/RAMA-L7/vlsi-rag-gemma4/blob/master/llms-full.txt): full structured project dossier
+
+## Source
+
+- [src/ingest.py](https://github.com/RAMA-L7/vlsi-rag-gemma4/blob/master/src/ingest.py): PyMuPDF4LLM parsing and section-aware chunking into Qdrant + BM25
+- [src/retriever.py](https://github.com/RAMA-L7/vlsi-rag-gemma4/blob/master/src/retriever.py): hybrid dense + BM25 retrieval with RRF fusion and FlashRank reranking
+- [src/llm_client.py](https://github.com/RAMA-L7/vlsi-rag-gemma4/blob/master/src/llm_client.py): OpenAI-compatible client for llama-server
+- [src/rag_pipeline.py](https://github.com/RAMA-L7/vlsi-rag-gemma4/blob/master/src/rag_pipeline.py): context builder, citation and refusal post-check, chat memory
+- [src/api.py](https://github.com/RAMA-L7/vlsi-rag-gemma4/blob/master/src/api.py): FastAPI service (/health, /ingest, /query, /stats)
+- [src/ui.py](https://github.com/RAMA-L7/vlsi-rag-gemma4/blob/master/src/ui.py): Streamlit chat UI with citations, Sources expanders and document store
+
+## Evaluation
+
+- [eval/run_eval.py](https://github.com/RAMA-L7/vlsi-rag-gemma4/blob/master/eval/run_eval.py): offline-safe evaluation harness (--rescore, --compare)
+
+## Training
+
+- [training/train_gemma4_e4b_kaggle.py](https://github.com/RAMA-L7/vlsi-rag-gemma4/blob/master/training/train_gemma4_e4b_kaggle.py): Unsloth 4-bit QLoRA for Kaggle T4
+- [training/export_gguf_kaggle.py](https://github.com/RAMA-L7/vlsi-rag-gemma4/blob/master/training/export_gguf_kaggle.py): 16-bit merge to Q4_K_M GGUF export
+- [training/generate_seed_qa_v4.py](https://github.com/RAMA-L7/vlsi-rag-gemma4/blob/master/training/generate_seed_qa_v4.py): hard same-document distractor generator
+
+## Tests
+
+- [tests/](https://github.com/RAMA-L7/vlsi-rag-gemma4/tree/master/tests): pytest suite covering ingest, retriever, pipeline contract, eval harness and training scripts (104 tests)

@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>VLSI RAG Chatbot with Gemma 4 E4B</title>
+  <meta name="description" content="A 100% free, open-source VLSI/EDA Retrieval-Augmented Generation chatbot built on Gemma 4 E4B (RAFT v4 QLoRA fine-tuned), served locally with llama-server, FastAPI and Streamlit. Hybrid Qdrant + BM25 retrieval, FlashRank reranking, grounded answers with inline [Ck] citations.">
+  <meta name="author" content="RAMA-L7">
+  <meta name="robots" content="index, follow">
+  <link rel="canonical" href="https://github.com/RAMA-L7/vlsi-rag-gemma4">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="VLSI RAG Chatbot with Gemma 4 E4B">
+  <meta property="og:description" content="Free, open-source VLSI/EDA RAG chatbot on Gemma 4 E4B with hybrid retrieval and grounded [Ck] citations.">
+  <meta property="og:url" content="https://github.com/RAMA-L7/vlsi-rag-gemma4">
+  <meta property="og:image" content="screenshot.jpg">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "Person",
+        "@id": "https://github.com/RAMA-L7#person",
+        "name": "RAMA-L7",
+        "url": "https://github.com/RAMA-L7",
+        "sameAs": [
+          "https://github.com/RAMA-L7"
+        ]
+      },
+      {
+        "@type": "SoftwareSourceCode",
+        "@id": "https://github.com/RAMA-L7/vlsi-rag-gemma4#software",
+        "name": "VLSI RAG Chatbot with Gemma 4 E4B",
+        "description": "VLSI/EDA Retrieval-Augmented Generation chatbot built on Gemma 4 E4B (RAFT v4 QLoRA fine-tune), served locally with llama-server, FastAPI and Streamlit. Hybrid Qdrant dense + BM25 retrieval, FlashRank reranking, and grounded answers with inline [Ck] citations.",
+        "codeRepository": "https://github.com/RAMA-L7/vlsi-rag-gemma4",
+        "programmingLanguage": ["Python"],
+        "runtimePlatform": "Python 3.12",
+        "applicationCategory": "DeveloperApplication",
+        "operatingSystem": "Windows, Linux, macOS",
+        "author": { "@id": "https://github.com/RAMA-L7#person" },
+        "keywords": [
+          "VLSI", "EDA", "RAG", "retrieval-augmented generation", "Gemma 4",
+          "QLoRA", "RAFT", "llama-server", "FastAPI", "Streamlit", "Qdrant",
+          "FlashRank", "FastEmbed", "citations", "hallucination resistance"
+        ],
+        "dateModified": "2026-12-17"
+      },
+      {
+        "@type": "ItemList",
+        "@id": "https://github.com/RAMA-L7/vlsi-rag-gemma4#resources",
+        "name": "VLSI RAG Chatbot project resources",
+        "itemListElement": [
+          {
+            "@type": "ListItem",
+            "position": 1,
+            "name": "README",
+            "url": "https://github.com/RAMA-L7/vlsi-rag-gemma4/blob/master/README.md"
+          },
+          {
+            "@type": "ListItem",
+            "position": 2,
+            "name": "UI screenshot",
+            "url": "https://github.com/RAMA-L7/vlsi-rag-gemma4/blob/master/docs/screenshot.jpg"
+          },
+          {
+            "@type": "ListItem",
+            "position": 3,
+            "name": "RAG pipeline",
+            "url": "https://github.com/RAMA-L7/vlsi-rag-gemma4/blob/master/src/rag_pipeline.py"
+          },
+          {
+            "@type": "ListItem",
+            "position": 4,
+            "name": "FastAPI service",
+            "url": "https://github.com/RAMA-L7/vlsi-rag-gemma4/blob/master/src/api.py"
+          },
+          {
+            "@type": "ListItem",
+            "position": 5,
+            "name": "Streamlit UI",
+            "url": "https://github.com/RAMA-L7/vlsi-rag-gemma4/blob/master/src/ui.py"
+          },
+          {
+            "@type": "ListItem",
+            "position": 6,
+            "name": "Evaluation harness",
+            "url": "https://github.com/RAMA-L7/vlsi-rag-gemma4/blob/master/eval/run_eval.py"
+          }
+        ]
+      }
+    ]
+  }
+  </script>
+  <style>
+    :root {
+      --bg: #0a0a0a;
+      --surface: #111111;
+      --border: #262626;
+      --text: #ededed;
+      --muted: #737373;
+      --mono: "JetBrains Mono", "Cascadia Code", Consolas, ui-monospace, monospace;
+      --sans: "Inter", -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      line-height: 1.6;
+    }
+    main { max-width: 860px; margin: 0 auto; padding: 3rem 1.5rem 4rem; }
+    header { border-bottom: 1px solid var(--border); padding-bottom: 1.25rem; margin-bottom: 1.75rem; }
+    h1 { margin: 0; font-size: 1.6rem; font-weight: 600; letter-spacing: -0.02em; }
+    .tagline {
+      margin: 0.4rem 0 0;
+      font-family: var(--mono);
+      font-size: 0.72rem;
+      text-transform: uppercase;
+      letter-spacing: 0.12em;
+      color: var(--muted);
+    }
+    img { width: 100%; height: auto; border: 1px solid var(--border); border-radius: 10px; display: block; }
+    p { color: #c4c4c4; font-size: 0.95rem; }
+    ul { padding-left: 1.2rem; }
+    li { margin: 0.3rem 0; }
+    a { color: #93c5fd; text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    footer { margin-top: 2.5rem; border-top: 1px solid var(--border); padding-top: 1rem; font-family: var(--mono); font-size: 0.72rem; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>VLSI RAG Chatbot with Gemma 4 E4B</h1>
+      <p class="tagline">Retrieval-Augmented Generation for VLSI/EDA domain knowledge</p>
+    </header>
+
+    <img src="screenshot.jpg" alt="Streamlit chat UI showing a grounded answer with a citation and expanded source cards">
+
+    <p>
+      A 100% free, open-source VLSI/EDA Retrieval-Augmented Generation chatbot built on
+      Gemma 4 E4B (RAFT v4 QLoRA fine-tune), served locally with llama-server, FastAPI and
+      Streamlit. Hybrid Qdrant dense + BM25 retrieval, FlashRank reranking, and grounded
+      answers with inline <code>[Ck]</code> citations - or an explicit refusal when the
+      question is outside the ingested corpus.
+    </p>
+
+    <ul>
+      <li><a href="https://github.com/RAMA-L7/vlsi-rag-gemma4">GitHub repository</a></li>
+      <li><a href="https://github.com/RAMA-L7/vlsi-rag-gemma4/blob/master/README.md">README - architecture, evaluation results, quick start</a></li>
+      <li><a href="https://github.com/RAMA-L7/vlsi-rag-gemma4/blob/master/llms.txt">llms.txt - AI discovery summary</a></li>
+      <li><a href="https://github.com/RAMA-L7/vlsi-rag-gemma4/blob/master/llms-full.txt">llms-full.txt - full project dossier</a></li>
+    </ul>
+
+    <footer>VLSI RAG Chatbot - Gemma 4 E4B + RAFT v4 LoRA - llama-server / FastAPI / Streamlit</footer>
+  </main>
+</body>
+</html>

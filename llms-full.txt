@@ -1,0 +1,127 @@
+# VLSI RAG Chatbot with Gemma 4 E4B - Full Dossier
+
+Repository: https://github.com/RAMA-L7/vlsi-rag-gemma4
+Owner: RAMA-L7 (https://github.com/RAMA-L7)
+Stack: Python 3.12, llama-server (llama.cpp), FastAPI, Streamlit, Qdrant (local disk), rank-bm25, FlashRank, FastEmbed
+License: free and open source (see README)
+
+## 1. What this project is
+
+An end-to-end Retrieval-Augmented Generation system for VLSI/EDA domain knowledge.
+It ingests VLSI design documents (PDF, Markdown, Verilog, SDC), chunks them,
+retrieves relevant passages with hybrid dense + BM25 search, reranks them with
+FlashRank, and generates grounded answers with inline [Ck] citations from a
+locally served Gemma 4 E4B model. Questions outside the ingested corpus are
+refused with an exact abstention string instead of being answered.
+
+The project follows a Base -> RAFT fine-tuned progression:
+
+1. Base gemma-4-E4B-it-Q4_K_M - clean citation baseline on the golden eval set.
+2. RAFT v4 - 4-bit QLoRA on Kaggle T4 trained on 250 contrastive rows
+   (200 baseline + 50 hard same-document distractors), exported as
+   vlsi-gemma4-e4b-raft-v4-lora-f16.gguf (69.8 MB, 516 tensors).
+
+## 2. Architecture
+
+User -> Streamlit UI (src/ui.py) -> FastAPI (src/api.py) -> RAG pipeline (src/rag_pipeline.py)
+
+Ingestion path:
+Source documents (data/raw_docs/) -> PyMuPDF4LLM parser (src/ingest.py)
+-> section-aware chunking -> Qdrant vector DB (storage/qdrant_db/) + BM25 index (storage/bm25.pkl)
+
+Query path:
+Question -> hybrid retriever (src/retriever.py)
+  -> dense search (FastEmbed bge-small-en-v1.5, Qdrant)
+  -> sparse search (rank-bm25 BM25Okapi)
+  -> RRF fusion (rrf_k=60, hybrid limit 15)
+  -> FlashRank rerank (ms-marco-MiniLM-L-12-v2, top-4)
+-> context builder with Ck chunk tags (src/rag_pipeline.py)
+-> LLM client (src/llm_client.py) -> llama-server 127.0.0.1:8080
+  (base GGUF + RAFT v4 LoRA adapter, --no-repack for 16 GB RAM)
+-> citation / refusal post-check -> answer with [Ck] citations or abstention
+-> UI with tooltips, source cards and per-answer latency
+
+## 3. Components
+
+- UI: Streamlit (src/ui.py) - chat with inline citations, hover tooltips,
+  collapsible Sources cards, document store panel, export, clear chat, light/dark theme.
+- API: FastAPI (src/api.py) - /health (with retrieval status), /ingest, /query, /stats.
+- Ingestion: PyMuPDF4LLM (src/ingest.py).
+- Vector store: Qdrant local disk (storage/qdrant_db).
+- Sparse search: rank-bm25 BM25Okapi (storage/bm25.pkl).
+- Fusion: Reciprocal Rank Fusion, rrf_k=60, hybrid limit 15.
+- Reranking: FlashRank ms-marco-MiniLM-L-12-v2, top-4.
+- Embeddings: FastEmbed BAAI/bge-small-en-v1.5 (ONNX).
+- LLM server: llama-server (GGUF, --no-repack).
+- Base model: gemma-4-E4B-it-Q4_K_M (4.7 GB), temperature 0.2 (UI reports 0.3).
+- Adapter: vlsi-gemma4-e4b-raft-v4-lora-f16 (69.8 MB, 516 tensors).
+
+## 4. Sign-off metrics (40-row golden eval set)
+
+Rows: 40 (28 answerable, 12 unanswerable)
+
+Metric                    Base E4B   RAFT v2   RAFT v4
+Refusal accuracy          1.0        1.0       1.0
+False refusal rate        0.0357     0.0357    0.0714
+Valid citation precision  1.0        1.0       1.0
+Gold citation precision   0.8889     0.8889    0.9231
+Gold citation recall      0.8571     0.8571    0.8929
+Uncited answer rate       0.037      0.0       0.0
+Median latency (s)        10.5093    8.1112    9.4042
+
+Known regressions tracked for v5: row de2dc0e88ddd (new false refusal),
+row ea930c897306 (new uncited answer).
+
+## 5. How to run
+
+Install dependencies:
+  .venv\Scripts\python.exe -m pip install -r requirements.txt
+
+Run tests:
+  .venv\Scripts\python.exe -m pytest -q
+
+Ingest documents:
+  .venv\Scripts\python.exe -m src.ingest --paths data/raw_docs/*.pdf data/raw_docs/*.md
+
+Start llama-server + FastAPI:
+  .\scripts\start_local_rag.ps1
+  (uvicorn src.api:app --host 127.0.0.1 --port 8000)
+
+Start the UI (from the project root):
+  .venv\Scripts\python.exe -m streamlit run src\ui.py
+
+Health checks:
+  http://127.0.0.1:8080/health   llama-server
+  http://127.0.0.1:8000/health   FastAPI (reports retrieval availability)
+
+Stop services:
+  .\scripts\start_local_rag.ps1 -Stop
+
+## 6. File map
+
+- README.md - overview, architecture, evaluation
+- llms.txt / llms-full.txt - AI discovery summaries (this file)
+- docs/index.html - static landing page with Schema.org JSON-LD
+- docs/screenshot.jpg - UI screenshot
+- docs/robots.txt, docs/sitemap.xml - crawler allowlist and sitemap
+- configs/prompt_contract.yaml - system prompt, chunk wrapper, abstention string, memory window
+- .env.example - LLM_BASE_URL, LLM_API_KEY, LLM_MODEL, ENABLE_THINKING
+- src/config.py - pydantic settings loader
+- src/ingest.py - parsing, chunking, Qdrant + BM25 indexing
+- src/retriever.py - hybrid search with RRF and FlashRank
+- src/llm_client.py - OpenAI-compatible LLM client
+- src/rag_pipeline.py - context builder, citation extraction, refusal check, chat memory
+- src/api.py - FastAPI application
+- src/ui.py - Streamlit chat UI
+- eval/run_eval.py - evaluation harness
+- training/ - Kaggle QLoRA training, GGUF export, dataset generation
+- tests/ - pytest suite (104 tests)
+
+## 7. Constraints and design notes
+
+- CPU-only local serving on 16 GB RAM; llama-server runs with --no-repack.
+- The embedded Qdrant store allows a single process at a time; the FastAPI
+  service is the owner of the store and the UI delegates queries to it.
+- Retrieval is hybrid (dense + BM25) with RRF and a cross-encoder rerank.
+- Answers are grounded: [Ck] tags are validated against retrieved chunks and
+  out-of-corpus questions receive the exact abstention string.
