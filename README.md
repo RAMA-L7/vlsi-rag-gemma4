@@ -6,6 +6,14 @@
 
 ---
 
+## Preview
+
+![VLSI RAG Chatbot UI](docs/screenshot.jpg)
+
+*The Streamlit UI in action: a grounded answer with inline `[Ck]` citations, expandable source cards, and the ingested document store in the sidebar.*
+
+---
+
 ## About
 
 **VLSI RAG Chatbot with Gemma 4 E4B** is an end-to-end retrieval-augmented generation system purpose-built for VLSI/EDA domain knowledge. It ingests VLSI design documents (PDF, Markdown, Verilog, SDC), chunks them intelligently, retrieves relevant passages via hybrid dense+BM25 search with FlashRank reranking, and generates grounded answers with inline `[Ck]` citations.
