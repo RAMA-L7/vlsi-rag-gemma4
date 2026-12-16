@@ -36,10 +36,13 @@ class RAGPipeline:
         retrieve_fn: RetrieveFn,
         llm: LLMClient,
         contract: PromptContract,
+        memory_window: int = 6,
     ) -> None:
         self._retrieve_fn = retrieve_fn
         self._llm = llm
         self._contract = contract
+        # Number of previous turns to include in the context window (configurable).
+        self._memory_window = max(1, int(memory_window))
         self.last_chunks: list = []
         self.last_latency_s: float | None = None
         self.last_greeting: bool = False
@@ -96,7 +99,7 @@ class RAGPipeline:
         history_text = ""
         if self.chat_history:
             history_text = "\n\nPrevious conversation:\n"
-            for turn in self.chat_history[-6:]:  # last 6 turns for context window
+            for turn in self.chat_history[-self._memory_window :]:  # last N turns for context window
                 role = turn["role"]
                 content = turn["content"]
                 history_text += f"{role.capitalize()}: {content}\n"

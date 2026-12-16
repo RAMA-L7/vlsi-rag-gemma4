@@ -14,7 +14,7 @@ from src.config import Chunk, ChunkWithScore
 def hybrid_search(
     client,
     collection_name: str,
-    embed_fn: Callable[[list[str]], list[list[float]]],
+    embed_fn: Callable[[list[str]], list[list[float]]] | None,
     bm25_index,
     bm25_chunks: list[Chunk],
     query: str,
@@ -23,16 +23,21 @@ def hybrid_search(
     rrf_k: int = 60,
     reranker=None,
 ) -> list[ChunkWithScore]:
-    """Dense Qdrant search + BM25, fused via RRF, reranked by FlashRank top-k."""
+    """Dense Qdrant search + BM25, fused via RRF, reranked by FlashRank top-k.
+
+    ``embed_fn`` may be ``None`` to run BM25-only retrieval (no dense search).
+    """
     chunk_by_id = {c.chunk_id: c for c in bm25_chunks}
 
     # ---- Dense (Qdrant) ----
-    query_vector = embed_fn([query])[0]
-    dense_hits = client.query_points(
-        collection_name=collection_name,
-        query=query_vector,
-        limit=hybrid_limit,
-    ).points
+    dense_hits = []
+    if embed_fn is not None:
+        query_vector = embed_fn([query])[0]
+        dense_hits = client.query_points(
+            collection_name=collection_name,
+            query=query_vector,
+            limit=hybrid_limit,
+        ).points
 
     # ---- Sparse (BM25) ----
     sparse_scores = bm25_index.get_scores(query.split())

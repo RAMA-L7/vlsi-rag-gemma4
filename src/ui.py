@@ -459,55 +459,406 @@ section[data-testid="stSidebar"] .stRadio label {
 </style>
 """
 
-_DARK_THEME_CSS = """
+# ---------------------------------------------------------------------------
+# OpenCode-inspired design layer (dark by default)
+# ---------------------------------------------------------------------------
+_OPENCODE_CSS = """
 <style>
-/* Dark theme overrides – applied after the base CSS so they win. */
+/* ============================================================
+   OpenCode-style theme - dark by default
+   ============================================================ */
 :root {
-    --bg-color: #0f172a;
-    --surface-color: #1e293b;
-    --surface-alt: #1e293b;
-    --text-primary: #e2e8f0;
-    --text-secondary: #94a3b8;
-    --text-muted: #94a3b8;
-    --border-color: #334155;
-    --accent-color: #e2e8f0;
-    --accent-hover: #cbd5e1;
-    --cite-bg: #1e3a5f;
-    --cite-text: #93c5fd;
-    --source-bg: #1e293b;
-    --source-text: #cbd5e1;
-    --welcome-bg: #1e293b;
-    --sidebar-bg: #0f172a;
-    --chat-user-bg: #1e3a5f;
-    --chat-assistant-bg: #1e293b;
+    --bg-color: #0a0a0a;
+    --surface-color: #111111;
+    --surface-alt: #161616;
+    --text-primary: #ededed;
+    --text-secondary: #a3a3a3;
+    --text-muted: #737373;
+    --border-color: #262626;
+    --border-strong: #3a3a3a;
+    --accent-color: #ededed;
+    --accent-hover: #ffffff;
+    --cite-bg: #1a1a1a;
+    --cite-text: #d4d4d4;
+    --source-bg: #111111;
+    --source-text: #c4c4c4;
+    --welcome-bg: #111111;
+    --sidebar-bg: #0d0d0d;
+    --chat-user-bg: transparent;
+    --chat-assistant-bg: transparent;
+    --green: #4ade80;
+    --mono: "JetBrains Mono", "Cascadia Code", "SFMono-Regular", Consolas, ui-monospace, monospace;
+    --sans: "Inter", -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
 }
-.stApp, [data-testid="stAppViewContainer"], [data-testid="stMain"] {
-    background-color: var(--bg-color) !important;
+
+html, body { background: var(--bg-color) !important; }
+.stApp, [data-testid="stAppViewContainer"] {
+    background: var(--bg-color) !important;
+    color: var(--text-primary) !important;
+    font-family: var(--sans);
+}
+[data-testid="stHeader"] { background: transparent !important; }
+[data-testid="stMain"] { background: transparent !important; }
+[data-testid="stMainBlockContainer"], .main .block-container {
+    max-width: 880px;
+    padding-top: 1.25rem;
+    padding-bottom: 5rem;
+}
+[data-testid="stBottom"], [data-testid="stBottomBlockContainer"] {
+    background: var(--bg-color) !important;
+}
+
+/* ---- Sidebar ---- */
+[data-testid="stSidebar"] {
+    background: var(--sidebar-bg) !important;
+    border-right: 1px solid var(--border-color) !important;
+}
+[data-testid="stSidebar"] h3 {
+    font-family: var(--mono) !important;
+    font-size: 0.68rem !important;
+    font-weight: 600 !important;
+    text-transform: uppercase;
+    letter-spacing: 0.14em;
+    color: var(--text-muted) !important;
+    margin: 0.1rem 0 0.55rem 0;
+}
+[data-testid="stSidebar"] p,
+[data-testid="stSidebar"] li { color: var(--text-secondary) !important; font-size: 0.82rem; line-height: 1.5; }
+[data-testid="stSidebar"] [data-testid="stCaptionContainer"] p {
+    font-family: var(--mono) !important;
+    font-size: 0.7rem !important;
+    color: var(--text-secondary) !important;
+}
+
+/* ---- Header ---- */
+.app-header {
+    background: transparent !important;
+    border: none !important;
+    border-bottom: 1px solid var(--border-color) !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    padding: 0 0 0.85rem 0 !important;
+    margin-bottom: 0.75rem !important;
+}
+.app-header h1 {
+    font-size: 1.35rem !important;
+    font-weight: 600 !important;
+    letter-spacing: -0.02em;
+    color: var(--text-primary);
+}
+.app-header p {
+    margin: 0.25rem 0 0;
+    font-family: var(--mono) !important;
+    font-size: 0.7rem !important;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    color: var(--text-muted) !important;
+}
+
+/* The header is hidden, but the sidebar re-open control lives inside it:
+   keep that one button visible so a collapsed sidebar can be reopened. */
+[data-testid="stExpandSidebarButton"] {
+    visibility: visible !important;
     color: var(--text-primary) !important;
 }
-[data-testid="stSidebar"], [data-testid="stSidebarContent"] {
-    background-color: var(--sidebar-bg) !important;
+[data-testid="stExpandSidebarButton"] svg { fill: var(--text-primary) !important; }
+[data-testid="stExpandSidebarButton"]:hover {
+    background: var(--surface-alt) !important;
+    border-radius: 6px;
 }
-[data-testid="stSidebar"] * { color: var(--text-primary); }
-[data-testid="stMarkdownContainer"] p,
-[data-testid="stMarkdownContainer"] li,
-[data-testid="stMarkdownContainer"] h1,
-[data-testid="stMarkdownContainer"] h2,
-[data-testid="stMarkdownContainer"] h3,
-[data-testid="stMarkdownContainer"] h5 { color: var(--text-primary); }
-[data-testid="stChatInput"], [data-testid="stChatInput"] textarea {
-    background-color: var(--surface-alt) !important;
+
+/* ---- Buttons ---- */
+.stButton > button, .stDownloadButton > button {
+    background: var(--surface-alt) !important;
+    color: var(--text-primary) !important;
+    border: 1px solid var(--border-color) !important;
+    border-radius: 8px !important;
+    font-family: var(--mono) !important;
+    font-size: 0.78rem !important;
+    transition: background 0.15s ease, border-color 0.15s ease;
+}
+.stButton > button:hover, .stDownloadButton > button:hover {
+    background: #1f1f1f !important;
+    border-color: var(--border-strong) !important;
+    color: var(--accent-hover) !important;
+}
+.stButton > button:focus { box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.08) !important; }
+
+/* ---- Chat messages ---- */
+[data-testid="stChatMessage"] {
+    background: transparent !important;
+    border: none !important;
+    border-radius: 0 !important;
+    padding: 0.3rem 0 !important;
+    margin: 0 !important;
+}
+[data-testid^="stChatMessageAvatar"] { display: none !important; }
+[data-testid="stChatMessageContent"] { background: transparent !important; padding-left: 0 !important; }
+[data-testid="stChatMessageContent"] p,
+[data-testid="stChatMessageContent"] li {
+    color: var(--text-primary) !important;
+    font-size: 0.94rem;
+    line-height: 1.65;
+}
+[data-testid="stChatMessageContent"] code {
+    font-family: var(--mono);
+    background: var(--surface-alt);
+    border: 1px solid var(--border-color);
+    border-radius: 5px;
+    padding: 0.05rem 0.35rem;
+    font-size: 0.85em;
+}
+[data-testid="stChatMessageContent"] pre {
+    background: var(--surface) !important;
+    border: 1px solid var(--border-color);
+    border-radius: 10px;
+}
+[data-testid="stChatMessageContent"] h1,
+[data-testid="stChatMessageContent"] h2,
+[data-testid="stChatMessageContent"] h3,
+[data-testid="stChatMessageContent"] h4 { color: var(--text-primary) !important; }
+[data-testid="stChatMessageContent"] a { color: #93c5fd; }
+
+/* ---- Chat input ---- */
+[data-testid="stChatInput"] {
+    background: var(--surface-alt) !important;
+    border: 1px solid var(--border-color) !important;
+    border-radius: 12px !important;
+}
+[data-testid="stChatInput"]:focus-within { border-color: var(--border-strong) !important; }
+[data-testid="stChatInput"] textarea {
+    background: transparent !important;
+    color: var(--text-primary) !important;
+    font-family: var(--sans) !important;
+    font-size: 0.92rem !important;
+}
+[data-testid="stChatInput"] textarea::placeholder { color: var(--text-muted) !important; }
+[data-testid="stChatInput"] button { color: var(--text-secondary) !important; }
+[data-testid="stChatInput"] button:hover { color: var(--text-primary) !important; }
+/* Streamlit's inner chat-input wrapper keeps the default light background,
+   which made the typed text (near-white) invisible in dark mode. */
+[data-testid="stChatInput"] > div,
+[data-testid="stChatInput"] div,
+[data-testid="stChatInput"] [data-baseweb="textarea"],
+[data-testid="stChatInput"] [data-baseweb="base-input"] {
+    background-color: transparent !important;
+}
+
+/* ---- Expander ---- */
+[data-testid="stExpander"] {
+    background: transparent !important;
+    border: 1px solid var(--border-color) !important;
+    border-radius: 10px !important;
+}
+[data-testid="stExpander"] summary {
+    color: var(--text-secondary) !important;
+    font-family: var(--mono) !important;
+    font-size: 0.76rem !important;
+}
+[data-testid="stExpander"] summary:hover { color: var(--text-primary) !important; }
+[data-testid="stExpander"] p { color: var(--source-text) !important; }
+
+/* ---- Citation chips ---- */
+.cite {
+    background: var(--cite-bg) !important;
+    color: var(--cite-text) !important;
+    border: 1px solid var(--border-strong) !important;
+    border-radius: 6px;
+    padding: 0.05rem 0.4rem;
+    font-family: var(--mono) !important;
+    font-size: 0.78em;
+    font-weight: 500;
+    cursor: help;
+}
+.cite:hover { border-color: #525252 !important; color: #ffffff !important; }
+
+/* ---- Latency ---- */
+.latency-badge {
+    background: transparent !important;
+    color: var(--text-muted) !important;
+    border: 1px solid var(--border-color) !important;
+    border-radius: 999px;
+    padding: 0.05rem 0.55rem;
+    font-family: var(--mono) !important;
+    font-size: 0.68rem !important;
+}
+
+/* ---- Refusal ---- */
+.refusal-msg {
+    color: var(--text-secondary) !important;
+    border-left: 2px solid var(--border-strong) !important;
+    font-style: normal;
+}
+
+/* ---- Source cards ---- */
+.source-card {
+    background: var(--source-bg) !important;
+    border: 1px solid var(--border-color) !important;
+    border-radius: 10px;
+    font-size: 0.82rem;
+}
+.source-card h5 {
+    font-family: var(--mono) !important;
+    color: var(--text-secondary) !important;
+    font-size: 0.7rem !important;
+    letter-spacing: 0.08em;
+}
+.source-card p { color: var(--source-text) !important; font-size: 0.8rem !important; line-height: 1.55; }
+.source-card .meta {
+    font-family: var(--mono);
+    font-size: 0.68rem !important;
+    color: var(--text-muted) !important;
+}
+
+/* ---- Document store panel ---- */
+.stats-panel {
+    background: var(--surface) !important;
+    border: 1px solid var(--border-color) !important;
+    border-radius: 10px;
+}
+.stat-summary {
+    background: transparent !important;
+    border: 1px solid var(--border-color) !important;
+    border-radius: 8px;
+    font-family: var(--mono);
+    font-size: 0.75rem !important;
+}
+.stat-row { border-bottom: 1px solid #1c1c1c !important; font-size: 0.78rem !important; }
+.stat-file { color: var(--text-secondary) !important; font-family: var(--mono); }
+.stat-count { color: var(--text-primary) !important; font-family: var(--mono); }
+.metric-card {
+    background: transparent !important;
+    border: 1px solid var(--border-color) !important;
+    border-radius: 8px;
+    padding: 0.6rem !important;
+}
+.metric-card .value { font-size: 1rem !important; color: var(--green) !important; }
+.metric-card .label {
+    font-family: var(--mono);
+    font-size: 0.62rem !important;
+    letter-spacing: 0.1em;
+    color: var(--text-muted) !important;
+}
+.divider { background: var(--border-color) !important; margin: 0.9rem 0 !important; }
+
+/* ---- Message roles: separate the prompt from the response ---- */
+.msg-label {
+    font-family: var(--mono);
+    font-size: 0.66rem;
+    text-transform: uppercase;
+    letter-spacing: 0.14em;
+    color: var(--text-muted);
+    margin-bottom: 0.35rem;
+}
+.msg-label.user { color: var(--text-primary); }
+
+/* User prompt: distinct card with an accent edge. */
+[data-testid="stChatMessage"]:has(.msg-label.user) {
+    background: var(--surface-alt) !important;
+    border: 1px solid var(--border-color) !important;
+    border-left: 2px solid var(--text-primary) !important;
+    border-radius: 10px !important;
+    padding: 0.7rem 1rem !important;
+    margin: 0.4rem 0 0.9rem 0 !important;
+}
+/* Assistant response: plain, delimited by a divider. */
+[data-testid="stChatMessage"]:has(.msg-label.assistant) {
+    padding: 0.5rem 0 0.9rem 0 !important;
+    border-bottom: 1px solid var(--border-color);
+}
+[data-testid="stChatMessage"]:has(.msg-label.assistant):last-of-type {
+    border-bottom: none;
+}
+
+/* ---- Working indicator (shown while the model handles the prompt) ---- */
+@keyframes oc-pulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.25; transform: scale(0.8); }
+}
+.working-indicator {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-family: var(--mono);
+    font-size: 0.78rem;
+    color: var(--text-secondary);
+    padding: 0.3rem 0 0.6rem;
+}
+.working-indicator .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--green);
+    animation: oc-pulse 1.1s ease-in-out infinite;
+}
+
+/* ---- Scrollbars ---- */
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-thumb {
+    background: #2a2a2a;
+    border-radius: 999px;
+    border: 2px solid var(--bg-color);
+}
+::-webkit-scrollbar-track { background: transparent; }
+</style>
+"""
+
+_LIGHT_THEME_CSS = """
+<style>
+:root {
+    --bg-color: #ffffff;
+    --surface-color: #fafafa;
+    --surface-alt: #f5f5f5;
+    --text-primary: #171717;
+    --text-secondary: #525252;
+    --text-muted: #737373;
+    --border-color: #e5e5e5;
+    --border-strong: #d4d4d4;
+    --accent-color: #171717;
+    --accent-hover: #000000;
+    --cite-bg: #f5f5f5;
+    --cite-text: #404040;
+    --source-bg: #fafafa;
+    --source-text: #404040;
+    --welcome-bg: #fafafa;
+    --sidebar-bg: #fafafa;
+    --green: #16a34a;
+}
+html, body, .stApp, [data-testid="stAppViewContainer"], [data-testid="stMain"],
+[data-testid="stBottom"], [data-testid="stBottomBlockContainer"] {
+    background: var(--bg-color) !important;
     color: var(--text-primary) !important;
 }
-[data-testid="stChatMessage"] { background-color: transparent; }
+[data-testid="stSidebar"] {
+    background: var(--sidebar-bg) !important;
+    border-right: 1px solid var(--border-color) !important;
+}
+[data-testid="stSidebar"] p,
+[data-testid="stSidebar"] li,
+[data-testid="stSidebar"] [data-testid="stCaptionContainer"] p { color: var(--text-secondary) !important; }
+.app-header h1,
+[data-testid="stChatMessageContent"] p,
+[data-testid="stChatMessageContent"] li { color: var(--text-primary) !important; }
+.stButton > button, .stDownloadButton > button {
+    background: #ffffff !important;
+    color: var(--text-primary) !important;
+}
+.stButton > button:hover, .stDownloadButton > button:hover { background: #f5f5f5 !important; }
+[data-testid="stChatInput"] { background: #ffffff !important; }
+[data-testid="stChatInput"] textarea { color: var(--text-primary) !important; }
+.metric-card .label { color: var(--text-muted) !important; }
+.source-card p, [data-testid="stExpander"] p { color: var(--source-text) !important; }
+.cite { background: var(--cite-bg) !important; color: var(--cite-text) !important; border-color: #d4d4d4 !important; }
+.latency-badge { color: var(--text-muted) !important; border-color: var(--border-color) !important; }
+::-webkit-scrollbar-thumb { background: #d4d4d4; border: 2px solid #ffffff; }
 </style>
 """
 
 
 def _apply_theme(theme: str) -> None:
-    """Apply the dark theme via CSS overrides (JS is stripped by Streamlit)."""
-    if theme == "dark":
-        st.markdown(_DARK_THEME_CSS, unsafe_allow_html=True)
+    """Apply theme overrides (the OpenCode-style dark theme is the base)."""
+    if theme == "light":
+        st.markdown(_LIGHT_THEME_CSS, unsafe_allow_html=True)
 
 
 class _RemotePipeline:
@@ -555,8 +906,6 @@ class _RemotePipeline:
     def clear_history(self) -> None:
         self.chat_history = []
 
-
-from types import SimpleNamespace
 
 def get_pipeline():
     """Return a pipeline bound to the FastAPI service when it is available.
@@ -697,27 +1046,8 @@ def _render_sidebar(pipeline) -> None:
 
         st.markdown('<div class="divider"></div>', unsafe_allow_html=True)
 
-        # Conversation export – built at click time from current session history,
-        # so every completed exchange is always included.
-        if st.session_state.get("messages"):
-            export_data = {
-                "exported_at": datetime.now().isoformat(),
-                "messages": [
-                    {
-                        "role": m["role"],
-                        "content": m.get("content", ""),
-                    }
-                    for m in st.session_state.messages
-                ],
-            }
-            st.download_button(
-                label="📥 Export Conversation",
-                data=json.dumps(export_data, indent=2),
-                file_name=f"vlsi_rag_chat_{datetime.now():%Y%m%d_%H%M%S}.json",
-                mime="application/json",
-                use_container_width=True,
-            )
-
+        # Conversation export lives at the end of main(), after the chat input,
+        # so it always reflects the most recent completed exchange.
         st.markdown('<div class="divider"></div>', unsafe_allow_html=True)
 
         if st.button("🗑️ Clear Chat", use_container_width=True):
@@ -734,15 +1064,15 @@ def _render_sources(sources: list[dict]) -> None:
         return
     with st.expander("📚 Sources", expanded=False):
         for src in sources:
-            snippet = (src.get("text") or "").strip()
+            snippet = html.escape((src.get("text") or "").strip())
             st.markdown(
                 f"""
                 <div class="source-card">
                     <h5>[C{src['index']}]</h5>
                     <p>{snippet}</p>
                     <div class="meta">
-                        <span>📄 {src.get('source', 'unknown')}</span>
-                        <span>📖 p. {src.get('page', '?')}</span>
+                        <span>📄 {html.escape(str(src.get('source', 'unknown')))}</span>
+                        <span>📖 p. {html.escape(str(src.get('page', '?')))}</span>
                     </div>
                 </div>
                 """,
@@ -755,10 +1085,10 @@ def main() -> None:
         page_title=PAGE_TITLE,
         page_icon=PAGE_ICON,
         layout="wide",
-        initial_sidebar_state="expanded",
+        initial_sidebar_state="collapsed",
     )
 
-    # Initialize theme
+    # Initialize theme (light by default; dark is one click away)
     if "theme" not in st.session_state:
         st.session_state.theme = "light"
     # Sync theme from query params (set by the theme-toggle JS on click) so the
@@ -773,6 +1103,7 @@ def main() -> None:
         st.session_state.show_stats = False
 
     st.markdown(_CSS_TEMPLATE, unsafe_allow_html=True)
+    st.markdown(_OPENCODE_CSS, unsafe_allow_html=True)
     _render_header()
 
     pipeline = get_pipeline()
@@ -793,6 +1124,12 @@ def main() -> None:
     # Render chat history with per-message citations, latency, and sources.
     for message in st.session_state.messages:
         with st.chat_message(message["role"]):
+            # Role label: keeps the prompt and the response clearly separated.
+            st.markdown(
+                f'<div class="msg-label {message["role"]}">'
+                f'{"You" if message["role"] == "user" else "Assistant"}</div>',
+                unsafe_allow_html=True,
+            )
             content = message.get("content", "")
             # Add hover-inspectable citation tooltips for assistant messages.
             if message["role"] == "assistant" and message.get("citations"):
@@ -804,10 +1141,13 @@ def main() -> None:
                     title = f"[{k}] {src.get('source', 'unknown')}"
                     if src.get("page") is not None:
                         title += f", p. {src['page']}"
-                    snippet = (src.get("text") or "").strip()
+                    # Keep the title on ONE line: multi-line attribute values
+                    # break Streamlit's inline-HTML parsing and the markup
+                    # would be shown to the user as escaped text.
+                    snippet = " ".join((src.get("text") or "").split())[:120]
                     if snippet:
-                        title += f" — {snippet[:160]}{'…' if len(snippet) > 160 else ''}"
-                    safe_title = html.escape(title, quote=True)
+                        title += f" — {snippet}"
+                    safe_title = html.escape(" ".join(title.split()), quote=True)
                     return (
                         f'<span class="cite" title="{safe_title}">'
                         f"{html.escape(match.group(0))}</span>"
@@ -835,9 +1175,17 @@ def main() -> None:
     if prompt := st.chat_input("Ask a VLSI question..."):
         st.session_state.messages.append({"role": "user", "content": prompt})
         with st.chat_message("user"):
+            st.markdown(
+                '<div class="msg-label user">You</div>',
+                unsafe_allow_html=True,
+            )
             st.markdown(prompt)
 
         with st.chat_message("assistant"):
+            st.markdown(
+                '<div class="msg-label assistant">Assistant</div>',
+                unsafe_allow_html=True,
+            )
             # ---- FIX 1: CHAT MEMORY ----
             # Pass the full prior conversation history so the model can recall
             # previous turns. Exclude the current user turn (already appended
@@ -849,7 +1197,15 @@ def main() -> None:
                 for m in st.session_state.messages[:-1]
             ]
             pipeline.chat_history = [dict(turn) for turn in prior_turns]
+            # Small "working" indication while the model handles the prompt.
+            _status = st.empty()
+            _status.markdown(
+                '<div class="working-indicator"><span class="dot"></span>'
+                "Working on your prompt…</div>",
+                unsafe_allow_html=True,
+            )
             result = pipeline.query(prompt)
+            _status.empty()
             answer = result["answer"]
 
             # Use highlighted answer if available and not refused
@@ -939,6 +1295,7 @@ def main() -> None:
             file_name=f"vlsi_rag_chat_{datetime.now():%Y%m%d_%H%M%S}.json",
             mime="application/json",
             use_container_width=True,
+            key="export_conversation",
         )
         st.sidebar.markdown('<div class="divider"></div>', unsafe_allow_html=True)
 

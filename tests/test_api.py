@@ -75,7 +75,10 @@ def test_health_returns_ok():
     client = TestClient(src.api.app)
     response = client.get("/health")
     assert response.status_code == 200
-    assert response.json() == {"status": "ok"}
+    data = response.json()
+    assert data["status"] == "ok"
+    # /health also reports whether document retrieval could be set up.
+    assert "retrieval" in data
 
 
 def test_query_returns_answer_and_latency(monkeypatch):

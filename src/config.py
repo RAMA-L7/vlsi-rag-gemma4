@@ -40,6 +40,7 @@ class PromptContract(BaseModel):
     enable_thinking: bool = False
     top_k: int = Field(4, ge=1)
     hybrid_limit: int = Field(15, ge=1)
+    memory_window: int = Field(6, ge=1, description="Number of previous turns kept in the chat memory context window.")
 
     @classmethod
     def from_yaml(cls, path: str | Path = "configs/prompt_contract.yaml") -> "PromptContract":
