@@ -1,16 +1,27 @@
 """Streamlit chat UI for the VLSI RAG application."""
 
+import html
 import json
+import re
 from datetime import datetime
+from types import SimpleNamespace
 
 import streamlit as st
 import requests
 
-from src.api import get_pipeline
-
+_FASTAPI_URL = "http://127.0.0.1:8000"
 
 PAGE_TITLE = "VLSI RAG Chatbot"
 PAGE_ICON = "🔬"
+
+_GREETING = (
+    "Hello! I'm your VLSI RAG assistant. Ask me about setup/hold "
+    "timing, SDC constraints, DRC rules, clock domain crossing, "
+    "floorplanning, physical design, or any other VLSI/EDA topic "
+    "covered in the ingested documents."
+)
+
+_CITATION_RE = re.compile(r"\[C(\d+)\]")
 
 # ---------------------------------------------------------------------------
 # CSS – light and dark themes with high-contrast readable text
@@ -41,33 +52,6 @@ header {visibility: hidden;}
     --sidebar-bg: #f8fafc;
     --chat-user-bg: #eff6ff;
     --chat-assistant-bg: #f8fafc;
-}
-
-/* Theme toggle button (sun/moon) - top right corner */
-.theme-toggle {
-    position: fixed;
-    top: 1.5rem;
-    right: 1.5rem;
-    z-index: 1000;
-    background: var(--surface-alt);
-    border: 2px solid var(--border-color);
-    border-radius: 50%;
-    width: 48px;
-    height: 48px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    cursor: pointer;
-    font-size: 1.5rem;
-    box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.15);
-    transition: all 0.3s ease;
-}
-.theme-toggle:hover {
-    background: var(--accent-hover);
-    transform: rotate(15deg);
-}
-.theme-toggle:active {
-    transform: scale(0.95);
 }
 
 /* Dark theme overrides - comprehensive Streamlit styling */
@@ -217,6 +201,33 @@ body.dark-theme .stButton button:hover,
     color: #cbd5e1;
 }
 
+/* Theme toggle button (sun/moon) - top right corner */
+.theme-toggle {
+    position: fixed;
+    top: 1.2rem;
+    right: 1.2rem;
+    z-index: 1000;
+    background: var(--surface-alt);
+    border: 2px solid var(--border-color);
+    border-radius: 50%;
+    width: 48px;
+    height: 48px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    font-size: 1.5rem;
+    box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.15);
+    transition: all 0.3s ease;
+}
+.theme-toggle:hover {
+    background: var(--accent-hover);
+    transform: rotate(15deg);
+}
+.theme-toggle:active {
+    transform: scale(0.95);
+}
+
 /* Sidebar */
 section[data-testid="stSidebar"] {
     background-color: var(--sidebar-bg);
@@ -228,19 +239,6 @@ section[data-testid="stSidebar"] label,
 section[data-testid="stSidebar"] .stSelectbox label,
 section[data-testid="stSidebar"] .stRadio label {
     color: var(--text-primary) !important;
-}
-
-/* Theme toggle button styling */
-.theme-toggle-btn {
-    background: var(--surface-alt);
-    color: var(--text-primary);
-    border: 1px solid var(--border-color);
-    border-radius: 8px;
-    padding: 0.5rem 1rem;
-    font-size: 0.875rem;
-    cursor: pointer;
-    width: 100%;
-    margin-bottom: 1rem;
 }
 
 /* Metric cards */
@@ -333,6 +331,7 @@ section[data-testid="stSidebar"] .stRadio label {
     font-size: 0.85em;
     border: 1px solid var(--cite-text);
     opacity: 0.9;
+    cursor: help;
 }
 
 /* Chat messages */
@@ -344,28 +343,6 @@ section[data-testid="stSidebar"] .stRadio label {
 }
 .stChatMessage[data-testid="stChatMessage"] div[data-testid="stChatMessageContent"] {
     background: transparent;
-}
-
-/* Action buttons */
-.action-row {
-    display: flex;
-    gap: 0.5rem;
-    margin: 1rem 0;
-}
-.export-btn {
-    background: var(--surface-color);
-    color: var(--text-primary);
-    border: 1px solid var(--border-color);
-    border-radius: 8px;
-    padding: 0.625rem 1rem;
-    font-size: 0.875rem;
-    cursor: pointer;
-    text-decoration: none;
-    display: inline-block;
-}
-.export-btn:hover {
-    background: var(--accent-hover);
-    color: #ffffff;
 }
 
 /* Latency badge */
@@ -482,19 +459,119 @@ section[data-testid="stSidebar"] .stRadio label {
 </style>
 """
 
+_DARK_THEME_CSS = """
+<style>
+/* Dark theme overrides – applied after the base CSS so they win. */
+:root {
+    --bg-color: #0f172a;
+    --surface-color: #1e293b;
+    --surface-alt: #1e293b;
+    --text-primary: #e2e8f0;
+    --text-secondary: #94a3b8;
+    --text-muted: #94a3b8;
+    --border-color: #334155;
+    --accent-color: #e2e8f0;
+    --accent-hover: #cbd5e1;
+    --cite-bg: #1e3a5f;
+    --cite-text: #93c5fd;
+    --source-bg: #1e293b;
+    --source-text: #cbd5e1;
+    --welcome-bg: #1e293b;
+    --sidebar-bg: #0f172a;
+    --chat-user-bg: #1e3a5f;
+    --chat-assistant-bg: #1e293b;
+}
+.stApp, [data-testid="stAppViewContainer"], [data-testid="stMain"] {
+    background-color: var(--bg-color) !important;
+    color: var(--text-primary) !important;
+}
+[data-testid="stSidebar"], [data-testid="stSidebarContent"] {
+    background-color: var(--sidebar-bg) !important;
+}
+[data-testid="stSidebar"] * { color: var(--text-primary); }
+[data-testid="stMarkdownContainer"] p,
+[data-testid="stMarkdownContainer"] li,
+[data-testid="stMarkdownContainer"] h1,
+[data-testid="stMarkdownContainer"] h2,
+[data-testid="stMarkdownContainer"] h3,
+[data-testid="stMarkdownContainer"] h5 { color: var(--text-primary); }
+[data-testid="stChatInput"], [data-testid="stChatInput"] textarea {
+    background-color: var(--surface-alt) !important;
+    color: var(--text-primary) !important;
+}
+[data-testid="stChatMessage"] { background-color: transparent; }
+</style>
+"""
+
 
 def _apply_theme(theme: str) -> None:
-    """Inject theme attribute on the app container."""
+    """Apply the dark theme via CSS overrides (JS is stripped by Streamlit)."""
     if theme == "dark":
-        st.markdown(
-            '<script>document.body.classList.add("dark-theme");document.documentElement.setAttribute("data-theme","dark");</script>',
-            unsafe_allow_html=True,
+        st.markdown(_DARK_THEME_CSS, unsafe_allow_html=True)
+
+
+class _RemotePipeline:
+    """Pipeline client that delegates RAG work to the FastAPI service.
+
+    The FastAPI process is the single owner of the embedded Qdrant store: a
+    second process cannot open it (concurrent access is refused), which used
+    to leave the UI silently without any retrieval. Conversation memory is
+    kept here, per browser session, and sent along with every request.
+    """
+
+    def __init__(self, base_url: str) -> None:
+        self.base_url = base_url.rstrip("/")
+        self.chat_history: list[dict] = []
+        self.last_chunks: list = []
+        self.last_greeting = False
+        self.last_refused = False
+
+    def query(self, question: str, history: list[dict] | None = None) -> dict:
+        # Use the caller's conversation history so memory persists across
+        # Streamlit reruns (a new _RemotePipeline is created each run).
+        if history is not None:
+            self.chat_history = [dict(turn) for turn in history]
+        resp = requests.post(
+            f"{self.base_url}/query",
+            json={"question": question, "history": self.chat_history},
+            timeout=300,
         )
-    else:
-        st.markdown(
-            '<script>document.body.classList.remove("dark-theme");document.documentElement.removeAttribute("data-theme");</script>',
-            unsafe_allow_html=True,
-        )
+        resp.raise_for_status()
+        data = resp.json()
+        self.last_chunks = [SimpleNamespace(**s) for s in data.get("sources", [])]
+        self.last_greeting = False
+        self.last_refused = bool(data.get("refused"))
+        return {
+            "answer": data["answer"],
+            "citations": data.get("citations", []),
+            "refused": self.last_refused,
+            "latency_s": data.get("latency_s"),
+            "highlighted_answer": data.get("highlighted_answer"),
+        }
+
+    def add_turn(self, role: str, content: str) -> None:
+        self.chat_history.append({"role": role, "content": content})
+
+    def clear_history(self) -> None:
+        self.chat_history = []
+
+
+from types import SimpleNamespace
+
+def get_pipeline():
+    """Return a pipeline bound to the FastAPI service when it is available.
+
+    Falls back to an in-process pipeline otherwise (e.g. running the UI alone).
+    """
+    try:
+        resp = requests.get(f"{_FASTAPI_URL}/health", timeout=2)
+        if resp.status_code == 200 and resp.json().get("retrieval"):
+            return _RemotePipeline(_FASTAPI_URL)
+    except Exception:
+        pass
+    from src.api import get_pipeline as _local_get_pipeline
+
+    return _local_get_pipeline()
 
 
 def _fetch_store_stats() -> dict:
@@ -509,39 +586,32 @@ def _fetch_store_stats() -> dict:
 
 
 def _render_header() -> None:
+    """Render the app header with an embedded sun/moon theme-toggle button."""
     theme = st.session_state.get("theme", "light")
-    sun = "☀️"
-    moon = "🌙"
-    icon = moon if theme == "dark" else sun
-    st.markdown(
-        f"""
-        <div class="app-header">
-            <h1>🔬 VLSI RAG Chatbot</h1>
-            <p>Retrieval-Augmented Generation for VLSI/EDA domain knowledge</p>
-        </div>
-        <button class="theme-toggle" id="theme-toggle" title="Toggle dark mode">{icon}</button>
-        <script>
-            (function() {{
-                const btn = document.getElementById('theme-toggle');
-                const currentTheme = '{theme}';
-                if (currentTheme === 'dark') {{
-                    document.body.classList.add('dark-theme');
-                    document.documentElement.setAttribute('data-theme', 'dark');
-                }}
-                btn.addEventListener('click', function() {{
-                    const isDark = document.body.classList.toggle('dark-theme');
-                    document.documentElement.setAttribute('data-theme', isDark ? 'dark' : 'light');
-                    btn.textContent = isDark ? '🌙' : '☀️';
-                    // Notify Streamlit via query param to persist theme
-                    const url = new URL(window.location);
-                    url.searchParams.set('theme', isDark ? 'dark' : 'light');
-                    window.history.replaceState(null, '', url);
-                }});
-            }})();
-        </script>
-        """,
-        unsafe_allow_html=True,
-    )
+    icon = "🌙" if theme == "light" else "☀️"
+    title = "Switch to dark mode" if theme == "light" else "Switch to light mode"
+
+    # Title column + theme button column
+    col_title, col_btn = st.columns([6, 1])
+    with col_title:
+        st.markdown(
+            """
+            <div class="app-header">
+                <h1>🔬 VLSI RAG Chatbot</h1>
+                <p>Retrieval-Augmented Generation for VLSI/EDA domain knowledge</p>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+    with col_btn:
+        if st.button(
+            icon,
+            key="theme_toggle_btn",
+            help=title,
+            use_container_width=True,
+        ):
+            st.session_state.theme = "dark" if theme == "light" else "light"
+            st.rerun()
 
 
 def _render_sidebar(pipeline) -> None:
@@ -576,10 +646,6 @@ def _render_sidebar(pipeline) -> None:
 
         st.markdown('<div class="divider"></div>', unsafe_allow_html=True)
 
-        # Theme is handled by the sun/moon button in the header
-
-        st.markdown('<div class="divider"></div>', unsafe_allow_html=True)
-
         st.markdown("### About")
         st.markdown(
             "Ask questions about VLSI/EDA topics covered in the ingested "
@@ -590,7 +656,9 @@ def _render_sidebar(pipeline) -> None:
         # Document Store Stats Panel
         stats = _fetch_store_stats()
         show_stats = st.session_state.get("show_stats", False)
-        stats_btn_label = "📊 Hide Document Store" if show_stats else "📊 Show Document Store"
+        stats_btn_label = (
+            "📊 Hide Document Store" if show_stats else "📊 Show Document Store"
+        )
         if st.button(stats_btn_label, use_container_width=True, key="stats_toggle"):
             st.session_state.show_stats = not show_stats
             show_stats = not show_stats
@@ -611,7 +679,9 @@ def _render_sidebar(pipeline) -> None:
             if files:
                 for src, count in sorted(files.items(), key=lambda x: -x[1]):
                     display_name = src.split("/")[-1] if "/" in src else src
-                    display_name = display_name.split("\\")[-1] if "\\" in display_name else display_name
+                    display_name = (
+                        display_name.split("\\")[-1] if "\\" in display_name else display_name
+                    )
                     st.markdown(
                         f"""
                         <div class="stat-row">
@@ -627,11 +697,18 @@ def _render_sidebar(pipeline) -> None:
 
         st.markdown('<div class="divider"></div>', unsafe_allow_html=True)
 
-        # Conversation export
+        # Conversation export – built at click time from current session history,
+        # so every completed exchange is always included.
         if st.session_state.get("messages"):
             export_data = {
                 "exported_at": datetime.now().isoformat(),
-                "messages": st.session_state.messages,
+                "messages": [
+                    {
+                        "role": m["role"],
+                        "content": m.get("content", ""),
+                    }
+                    for m in st.session_state.messages
+                ],
             }
             st.download_button(
                 label="📥 Export Conversation",
@@ -644,24 +721,28 @@ def _render_sidebar(pipeline) -> None:
         st.markdown('<div class="divider"></div>', unsafe_allow_html=True)
 
         if st.button("🗑️ Clear Chat", use_container_width=True):
-            st.session_state.messages = []
+            st.session_state.messages = [
+                {"role": "assistant", "content": _GREETING}
+            ]
             pipeline.clear_history()
             st.rerun()
 
 
-def _render_sources(pipeline) -> None:
-    if not pipeline.last_chunks:
+def _render_sources(sources: list[dict]) -> None:
+    """Render a collapsible Sources section with citation details."""
+    if not sources:
         return
     with st.expander("📚 Sources", expanded=False):
-        for index, chunk in enumerate(pipeline.last_chunks, start=1):
+        for src in sources:
+            snippet = (src.get("text") or "").strip()
             st.markdown(
                 f"""
                 <div class="source-card">
-                    <h5>[C{index}]</h5>
-                    <p>{chunk.text}</p>
+                    <h5>[C{src['index']}]</h5>
+                    <p>{snippet}</p>
                     <div class="meta">
-                        <span>📄 {chunk.source}</span>
-                        <span>📖 p. {chunk.page}</span>
+                        <span>📄 {src.get('source', 'unknown')}</span>
+                        <span>📖 p. {src.get('page', '?')}</span>
                     </div>
                 </div>
                 """,
@@ -680,34 +761,75 @@ def main() -> None:
     # Initialize theme
     if "theme" not in st.session_state:
         st.session_state.theme = "light"
+    # Sync theme from query params (set by the theme-toggle JS on click) so the
+    # choice persists across Streamlit reruns.
+    try:
+        _query_theme = st.query_params.get("theme")
+    except Exception:
+        _query_theme = None
+    if _query_theme:
+        st.session_state.theme = _query_theme
     if "show_stats" not in st.session_state:
         st.session_state.show_stats = False
-    _apply_theme(st.session_state.theme)
 
     st.markdown(_CSS_TEMPLATE, unsafe_allow_html=True)
     _render_header()
 
     pipeline = get_pipeline()
-    _render_sidebar(pipeline)
+    _render_sidebar(pipeline)  # updates st.session_state.theme from the toggle
 
-    # Welcome message on first load
-    if "messages" not in st.session_state:
+    # Dark overrides must come after the base CSS to take effect.
+    _apply_theme(st.session_state.theme)
+
+    # Welcome message on first load (and after Clear Chat resets to greeting)
+    if "messages" not in st.session_state or not st.session_state.messages:
         st.session_state.messages = [
             {
                 "role": "assistant",
-                "content": (
-                    "Hello! I'm your VLSI RAG assistant. Ask me about setup/hold "
-                    "timing, SDC constraints, DRC rules, clock domain crossing, "
-                    "floorplanning, physical design, or any other VLSI/EDA topic "
-                    "covered in the ingested documents."
-                ),
+                "content": _GREETING,
             }
         ]
 
-    # Render chat history
+    # Render chat history with per-message citations, latency, and sources.
     for message in st.session_state.messages:
         with st.chat_message(message["role"]):
-            st.markdown(message["content"], unsafe_allow_html=True)
+            content = message.get("content", "")
+            # Add hover-inspectable citation tooltips for assistant messages.
+            if message["role"] == "assistant" and message.get("citations"):
+                source_map = {s["index"]: s for s in message.get("sources", [])}
+
+                def _cite_tooltip(match: re.Match) -> str:
+                    k = int(match.group(1))
+                    src = source_map.get(k, {})
+                    title = f"[{k}] {src.get('source', 'unknown')}"
+                    if src.get("page") is not None:
+                        title += f", p. {src['page']}"
+                    snippet = (src.get("text") or "").strip()
+                    if snippet:
+                        title += f" — {snippet[:160]}{'…' if len(snippet) > 160 else ''}"
+                    safe_title = html.escape(title, quote=True)
+                    return (
+                        f'<span class="cite" title="{safe_title}">'
+                        f"{html.escape(match.group(0))}</span>"
+                    )
+
+                content = _CITATION_RE.sub(_cite_tooltip, content)
+            st.markdown(content, unsafe_allow_html=True)
+
+            # Latency badge (persisted per message)
+            if message.get("latency_s"):
+                st.markdown(
+                    f"<span class='latency-badge'>⏱ {message['latency_s']:.2f}s</span>",
+                    unsafe_allow_html=True,
+                )
+
+            # Collapsible Sources section under each cited assistant answer.
+            if (
+                message["role"] == "assistant"
+                and message.get("citations")
+                and message.get("sources")
+            ):
+                _render_sources(message["sources"])
 
     # Chat input
     if prompt := st.chat_input("Ask a VLSI question..."):
@@ -716,6 +838,17 @@ def main() -> None:
             st.markdown(prompt)
 
         with st.chat_message("assistant"):
+            # ---- FIX 1: CHAT MEMORY ----
+            # Pass the full prior conversation history so the model can recall
+            # previous turns. Exclude the current user turn (already appended
+            # above) to avoid echoing it back as "previous conversation".
+            # We set chat_history directly on the pipeline object so this works
+            # for both the remote FastAPI pipeline and the local fallback.
+            prior_turns = [
+                {"role": m["role"], "content": m["content"]}
+                for m in st.session_state.messages[:-1]
+            ]
+            pipeline.chat_history = [dict(turn) for turn in prior_turns]
             result = pipeline.query(prompt)
             answer = result["answer"]
 
@@ -733,19 +866,81 @@ def main() -> None:
             else:
                 st.markdown(display_answer, unsafe_allow_html=True)
 
-            # Latency badge
+            # Latency badge (persisted per message)
             if result.get("latency_s"):
                 st.markdown(
                     f"<span class='latency-badge'>⏱ {result['latency_s']:.2f}s</span>",
                     unsafe_allow_html=True,
                 )
 
-            if result["citations"] and not pipeline.last_greeting and not result["refused"]:
-                _render_sources(pipeline)
+            # Collapsible Sources section under each cited answer
+            if (
+                result["citations"]
+                and not pipeline.last_greeting
+                and not result["refused"]
+            ):
+                _render_sources(
+                    [
+                        {
+                            "index": index,
+                            "source": chunk.source,
+                            "page": chunk.page,
+                            "text": chunk.text,
+                        }
+                        for index, chunk in enumerate(
+                            pipeline.last_chunks, start=1
+                        )
+                    ]
+                )
+
+        # Persist turn into pipeline memory for multi-turn context.
+        pipeline.add_turn("user", prompt)
+        pipeline.add_turn("assistant", answer)
+
+        # Build per-citation source info from the chunks retrieved for this turn.
+        sources = []
+        for index, chunk in enumerate(pipeline.last_chunks, start=1):
+            sources.append(
+                {
+                    "index": index,
+                    "source": chunk.source,
+                    "page": chunk.page,
+                    "text": chunk.text,
+                }
+            )
 
         st.session_state.messages.append(
-            {"role": "assistant", "content": answer}
+            {
+                "role": "assistant",
+                "content": answer,
+                "citations": result["citations"],
+                "sources": sources,
+                "latency_s": result.get("latency_s"),
+            }
         )
+
+    # ---- FIX 2: EXPORT CONVERSATION ----
+    # Built outside the `if prompt` block so it always reflects the current
+    # session history, including the most recent completed exchange.
+    if st.session_state.get("messages"):
+        export_data = {
+            "exported_at": datetime.now().isoformat(),
+            "messages": [
+                {
+                    "role": m["role"],
+                    "content": m.get("content", ""),
+                }
+                for m in st.session_state.messages
+            ],
+        }
+        st.sidebar.download_button(
+            label="📥 Export Conversation",
+            data=json.dumps(export_data, indent=2),
+            file_name=f"vlsi_rag_chat_{datetime.now():%Y%m%d_%H%M%S}.json",
+            mime="application/json",
+            use_container_width=True,
+        )
+        st.sidebar.markdown('<div class="divider"></div>', unsafe_allow_html=True)
 
 
 if __name__ == "__main__":
