@@ -43,7 +43,34 @@ header {visibility: hidden;}
     --chat-assistant-bg: #f8fafc;
 }
 
-/* Dark theme overrides */
+/* Theme toggle button (sun/moon) - top right corner */
+.theme-toggle {
+    position: fixed;
+    top: 1.5rem;
+    right: 1.5rem;
+    z-index: 1000;
+    background: var(--surface-alt);
+    border: 2px solid var(--border-color);
+    border-radius: 50%;
+    width: 48px;
+    height: 48px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    font-size: 1.5rem;
+    box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.15);
+    transition: all 0.3s ease;
+}
+.theme-toggle:hover {
+    background: var(--accent-hover);
+    transform: rotate(15deg);
+}
+.theme-toggle:active {
+    transform: scale(0.95);
+}
+
+/* Dark theme overrides - comprehensive Streamlit styling */
 [data-theme="dark"],
 body.dark-theme,
 .stApp.dark-theme {
@@ -64,6 +91,95 @@ body.dark-theme,
     --sidebar-bg: #1e293b;
     --chat-user-bg: #1e3a5f;
     --chat-assistant-bg: #1e293b;
+}
+
+/* Streamlit component dark mode overrides */
+[data-theme="dark"] .stApp,
+[data-theme="dark"] .main,
+[data-theme="dark"] .block-container,
+body.dark-theme .stApp,
+body.dark-theme .main,
+body.dark-theme .block-container,
+.stApp.dark-theme,
+.stApp.dark-theme .main,
+.stApp.dark-theme .block-container {
+    background-color: var(--bg-color) !important;
+    color: var(--text-primary) !important;
+}
+
+/* Sidebar dark mode */
+[data-theme="dark"] section[data-testid="stSidebar"],
+body.dark-theme section[data-testid="stSidebar"],
+.stApp.dark-theme section[data-testid="stSidebar"] {
+    background-color: var(--sidebar-bg) !important;
+    border-right: 1px solid var(--border-color) !important;
+}
+
+/* Text inputs and select boxes dark mode */
+[data-theme="dark"] .stTextInput input,
+[data-theme="dark"] .stSelectbox select,
+[data-theme="dark"] .stRadio div,
+[data-theme="dark"] .stCheckbox label,
+body.dark-theme .stTextInput input,
+body.dark-theme .stSelectbox select,
+body.dark-theme .stRadio div,
+body.dark-theme .stCheckbox label,
+.stApp.dark-theme .stTextInput input,
+.stApp.dark-theme .stSelectbox select,
+.stApp.dark-theme .stRadio div,
+.stApp.dark-theme .stCheckbox label {
+    background-color: var(--surface-alt) !important;
+    color: var(--text-primary) !important;
+    border: 1px solid var(--border-color) !important;
+}
+
+/* Chat input dark mode */
+[data-theme="dark"] .stChatInput input,
+body.dark-theme .stChatInput input,
+.stApp.dark-theme .stChatInput input {
+    background-color: var(--surface-alt) !important;
+    color: var(--text-primary) !important;
+    border: 1px solid var(--border-color) !important;
+}
+
+/* Expander dark mode */
+[data-theme="dark"] .streamlit-expander,
+body.dark-theme .streamlit-expander,
+.stApp.dark-theme .streamlit-expander {
+    background-color: var(--surface-color) !important;
+    border: 1px solid var(--border-color) !important;
+    color: var(--text-primary) !important;
+}
+
+/* Metric cards and all text dark mode */
+[data-theme="dark"] .stMarkdown,
+[data-theme="dark"] .stCaption,
+[data-theme="dark"] label,
+[data-theme="dark"] .stButton button,
+body.dark-theme .stMarkdown,
+body.dark-theme .stCaption,
+body.dark-theme label,
+body.dark-theme .stButton button,
+.stApp.dark-theme .stMarkdown,
+.stApp.dark-theme .stCaption,
+.stApp.dark-theme label,
+.stApp.dark-theme .stButton button {
+    color: var(--text-primary) !important;
+}
+
+/* Button dark mode */
+[data-theme="dark"] .stButton button,
+body.dark-theme .stButton button,
+.stApp.dark-theme .stButton button {
+    background-color: var(--surface-alt) !important;
+    color: var(--text-primary) !important;
+    border: 1px solid var(--border-color) !important;
+}
+[data-theme="dark"] .stButton button:hover,
+body.dark-theme .stButton button:hover,
+.stApp.dark-theme .stButton button:hover {
+    background-color: var(--accent-hover) !important;
+    color: #ffffff !important;
 }
 
 /* Global app background */
@@ -393,12 +509,36 @@ def _fetch_store_stats() -> dict:
 
 
 def _render_header() -> None:
+    theme = st.session_state.get("theme", "light")
+    sun = "☀️"
+    moon = "🌙"
+    icon = moon if theme == "dark" else sun
     st.markdown(
-        """
+        f"""
         <div class="app-header">
             <h1>🔬 VLSI RAG Chatbot</h1>
             <p>Retrieval-Augmented Generation for VLSI/EDA domain knowledge</p>
         </div>
+        <button class="theme-toggle" id="theme-toggle" title="Toggle dark mode">{icon}</button>
+        <script>
+            (function() {{
+                const btn = document.getElementById('theme-toggle');
+                const currentTheme = '{theme}';
+                if (currentTheme === 'dark') {{
+                    document.body.classList.add('dark-theme');
+                    document.documentElement.setAttribute('data-theme', 'dark');
+                }}
+                btn.addEventListener('click', function() {{
+                    const isDark = document.body.classList.toggle('dark-theme');
+                    document.documentElement.setAttribute('data-theme', isDark ? 'dark' : 'light');
+                    btn.textContent = isDark ? '🌙' : '☀️';
+                    // Notify Streamlit via query param to persist theme
+                    const url = new URL(window.location);
+                    url.searchParams.set('theme', isDark ? 'dark' : 'light');
+                    window.history.replaceState(null, '', url);
+                }});
+            }})();
+        </script>
         """,
         unsafe_allow_html=True,
     )
@@ -436,21 +576,7 @@ def _render_sidebar(pipeline) -> None:
 
         st.markdown('<div class="divider"></div>', unsafe_allow_html=True)
 
-        # Theme toggle
-        current_theme = st.session_state.get("theme", "light")
-        new_theme = st.radio(
-            "Theme",
-            options=["light", "dark"],
-            index=0 if current_theme == "light" else 1,
-            horizontal=True,
-            key="theme_radio",
-        )
-        if new_theme != current_theme:
-            st.session_state.theme = new_theme
-            _apply_theme(new_theme)
-            st.rerun()
-
-        _apply_theme(st.session_state.get("theme", "light"))
+        # Theme is handled by the sun/moon button in the header
 
         st.markdown('<div class="divider"></div>', unsafe_allow_html=True)
 
